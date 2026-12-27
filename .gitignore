@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+jobs/*
+!jobs/.gitkeep
+frames/
+frames_*/
+out/site.log
+out/site.pid

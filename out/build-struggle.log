@@ -1,0 +1,96 @@
+== exploratory policy plan (IK) ==
+[struggle] solved 1110 frame targets in 0.2 s
+[struggle] IK failures: 0; L finish 14.1s, R finish 17.6s
+[struggle] L: max step 0.2694 rad/frame (q1 f417), min margin 0.2203 (q2 f147), residual pos 9.98e-9 rot 3.94e-9
+[struggle] R: max step 0.3068 rad/frame (q4 f241), min margin 0.2741 (q2 f193), residual pos 1.00e-8 rot 4.79e-9
+[struggle] wrote src/trajectory_struggle.json (640 KB) and out/plan-report-struggle.md
+== independent trajectory audit ==
+Independent audit of src/trajectory_struggle.json (three.js FK chain rebuilt from config.js)
+  frames 555 @ 30 fps = 18.5s; attempts L: A1×1,H×2,S×1,A2×2 | R: N×2,DOT×2,F×1,O1×2,O2×1
+  FK vs stored tip: max 7.89e-10 m; stored yaw vs FK: max 4.99e-10 rad; tilt: max 4.77e-9 rad; flange-above-tip error: 4.53e-10 m
+  joint limits: 0 violations, min margin 0.2203 rad (L q2 f147)
+  joint smoothness: max step 0.3068 rad/frame (9.21 rad/s, R q4 f241 t=8.033s)
+  inter-arm: centreline 0.3762 m (f366), surface gap 0.2594 m (f366) [floors 0.20 / 0.03]
+  bench: lowest link surface 0.0590 m (f350 L seg3), lowest tool 0.0160 m, lowest cup tip 0.01600 m
+  arm/tool vs letters: other 0.0107 m (f346 R seg4 F); own target in contact windows 0.0000 m; own held vs links 0.0430 m; held vs other arm 0.1400 m (A1 seg0 f47)
+  letter OBBs: min 3D gap 0.0135 m (F/O1 f383 t=12.77s footprintOverlap=false), overlaps 0, final row min gap 0.0360 m
+  letters: held-state mismatches 0, held offset err 7.73e-10 m, resting-pose err 1.11e-16, max move 0.0896 m (f281 F true->true), max jump across attach/detach 7.87e-9 m (f75 A1); vacuum step max 0.500
+  finish: L stable f423 (14.100s), hold 132f/4.40s | R stable f528 (17.600s), hold 27f/0.90s
+
+AUDIT PASS: trajectory_struggle.json matches config.js and all independent checks hold.
+== real-mesh geometry audit ==
+audited 555 frames, 691.4M arm vertices (low meshes)
+lowest arm vertex y: 0.016 m {"fi":355,"t":11.833,"side":"L","mesh":"FR3_L_cup"}
+robot-module tip vs trajectory FK: max 0 mm, max yaw 0 deg
+bench penetration check: OK
+letter-OBB vertex hits (outside each arm's own current pick): 0 raw / 0 grouped
+== render 1080p frames (minimal all-white look, no post effects) ==
+Rendering 555 frames at 1920x1080 (jpg) with 2 worker(s)…
+Scene ready: 555 frames @ 30 fps, 18.5s | GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple A18 Pro, Unspecified Version)
+  15/555 frames  (5.09 fps, 2.9s elapsed)
+  30/555 frames  (8.91 fps, 3.4s elapsed)
+  45/555 frames  (11.81 fps, 3.8s elapsed)
+  60/555 frames  (14.35 fps, 4.2s elapsed)
+  75/555 frames  (16.33 fps, 4.6s elapsed)
+  90/555 frames  (17.84 fps, 5.0s elapsed)
+  105/555 frames  (19.14 fps, 5.5s elapsed)
+  120/555 frames  (20.29 fps, 5.9s elapsed)
+  135/555 frames  (21.16 fps, 6.4s elapsed)
+  150/555 frames  (21.69 fps, 6.9s elapsed)
+  165/555 frames  (22.04 fps, 7.5s elapsed)
+  180/555 frames  (22.41 fps, 8.0s elapsed)
+  195/555 frames  (22.74 fps, 8.6s elapsed)
+  210/555 frames  (23.22 fps, 9.0s elapsed)
+  225/555 frames  (23.57 fps, 9.5s elapsed)
+  240/555 frames  (23.59 fps, 10.2s elapsed)
+  255/555 frames  (23.89 fps, 10.7s elapsed)
+  270/555 frames  (24.26 fps, 11.1s elapsed)
+  285/555 frames  (24.50 fps, 11.6s elapsed)
+  300/555 frames  (24.85 fps, 12.1s elapsed)
+  315/555 frames  (24.92 fps, 12.6s elapsed)
+  330/555 frames  (25.01 fps, 13.2s elapsed)
+  345/555 frames  (25.14 fps, 13.7s elapsed)
+  360/555 frames  (25.31 fps, 14.2s elapsed)
+  375/555 frames  (25.47 fps, 14.7s elapsed)
+  390/555 frames  (25.62 fps, 15.2s elapsed)
+  405/555 frames  (25.36 fps, 16.0s elapsed)
+  420/555 frames  (25.53 fps, 16.5s elapsed)
+  435/555 frames  (25.68 fps, 16.9s elapsed)
+  450/555 frames  (25.94 fps, 17.3s elapsed)
+  465/555 frames  (26.20 fps, 17.7s elapsed)
+  480/555 frames  (26.47 fps, 18.1s elapsed)
+  495/555 frames  (26.66 fps, 18.6s elapsed)
+  510/555 frames  (26.80 fps, 19.0s elapsed)
+  525/555 frames  (26.97 fps, 19.5s elapsed)
+  540/555 frames  (27.06 fps, 20.0s elapsed)
+  555/555 frames  (26.44 fps, 21.0s elapsed)
+Done in 21.0s -> /Users/aa103869/Documents/Default Project/robot-sort/frames_struggle
+== encode silent cut ==
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+color_range=tv
+color_space=bt709
+r_frame_rate=30/1
+nb_frames=555
+duration=18.500000
+size=11219279
+bit_rate=4851580
+== poster ==
+== QA ==
+== ffprobe ==
+index=0
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+r_frame_rate=30/1
+nb_frames=555
+duration=18.500000
+size=11219279
+bit_rate=4851580
+== contact sheet (2 fps, 4x10) ==
+wrote previews/qa/struggle

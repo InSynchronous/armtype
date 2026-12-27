@@ -1,0 +1,459 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>FR3 preview</title>
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;background:#050607;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createFr3Arm, loadFr3Assets } from '../src/fr3-robot.js';
+import { ROBOT, FR3_KIN, FR3_FLANGE_Z, LETTER } from '../src/config.js';
+
+const W = 1600, H = 1000;
+const TL = ROBOT.toolLength;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.96;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x060708);
+scene.fog = new THREE.FogExp2(0x060708, 0.05);
+
+// ---------------------------------------------------------------- HDRI ----
+const hdr = await new HDRLoader().setDataType(THREE.HalfFloatType).loadAsync('../assets/hdri/ferndale_studio_11_2k.hdr');
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromEquirectangular(hdr).texture;
+scene.environment = envTex;
+scene.environmentIntensity = 0.72;
+scene.environmentRotation = new THREE.Euler(0, 2.2, 0);
+pmrem.dispose(); hdr.dispose();
+
+const cam = new THREE.PerspectiveCamera(30, W / H, 0.03, 60);
+
+// --------------------------------------------------------------- lights ----
+const key = new THREE.DirectionalLight(0xfff4e8, 1.9);
+key.position.set(-2.1, 2.7, 1.7);
+key.target.position.set(0, 0.32, 0.0);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -1.25; key.shadow.camera.right = 1.25;
+key.shadow.camera.top = 1.25; key.shadow.camera.bottom = -1.25;
+key.shadow.camera.near = 0.8; key.shadow.camera.far = 7;
+key.shadow.bias = -0.00025; key.shadow.normalBias = 0.018; key.shadow.radius = 2.5;
+scene.add(key, key.target);
+
+const rim = new THREE.DirectionalLight(0x9fc2ff, 3.0);
+rim.position.set(1.9, 1.7, -2.3);
+rim.target.position.set(0, 0.35, -0.1);
+scene.add(rim, rim.target);
+
+const kicker = new THREE.DirectionalLight(0xffe2c4, 0.5);
+kicker.position.set(2.2, 0.8, 1.8);
+kicker.target.position.set(0, 0.3, 0.0);
+scene.add(kicker, kicker.target);
+
+// ---------------------------------------------------------------- floor ----
+function makeFloorTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#191a1d'; g.fillRect(0, 0, 512, 512);
+  const img = g.getImageData(0, 0, 512, 512); const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.random() - 0.5) * 14;
+    d[i] = Math.max(0, Math.min(255, d[i] + n));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n * 1.1));
+  }
+  g.putImageData(img, 0, 0);
+  // soft blotches
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * 512, y = Math.random() * 512, r = 20 + Math.random() * 90;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    const a = 0.025 + Math.random() * 0.04;
+    grd.addColorStop(0, `${Math.random() > 0.5 ? 'rgba(255,240,225' : 'rgba(0,0,0'},${a})`);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(7, 7);
+  tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  return tex;
+}
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(40, 40),
+  new THREE.MeshPhysicalMaterial({ color: 0x8b8e96, map: makeFloorTexture(), roughness: 0.62, metalness: 0.0, clearcoat: 0.12, clearcoatRoughness: 0.6, envMapIntensity: 0.5 }),
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ------------------------------------------------------ mounting plates ----
+const plateMat = new THREE.MeshPhysicalMaterial({ color: 0x1d2024, metalness: 0.72, roughness: 0.55, clearcoat: 0.04, clearcoatRoughness: 0.55, envMapIntensity: 0.7 });
+const plateBoltMat = new THREE.MeshPhysicalMaterial({ color: 0x2e3237, metalness: 0.9, roughness: 0.4, envMapIntensity: 0.8 });
+for (const side of ['L', 'R']) {
+  const m = ROBOT.mounts[side];
+  const cx = m[0] - 0.095, cz = m[2];
+  const plate = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.06, 0.27, 4, 0.005), plateMat);
+  plate.position.set(cx, 0.03, cz);
+  plate.castShadow = true; plate.receiveShadow = true;
+  scene.add(plate);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.004, 20), plateBoltMat);
+    b.position.set(cx + sx * 0.182, 0.0605, cz + sz * 0.108);
+    b.castShadow = true; b.receiveShadow = true;
+    scene.add(b);
+  }
+}
+
+// ------------------------------------------------------------ the arms ----
+await loadFr3Assets();
+const arms = {
+  L: await createFr3Arm('L'),
+  R: await createFr3Arm('R'),
+};
+for (const a of Object.values(arms)) scene.add(a.group);
+
+// ---------------------------------------------- independent FK (no three) ----
+// Plain 3x3 / vec3 math straight from FR3_KIN + ROBOT.baseRot + toolLength.
+function fkIndependent(q, side) {
+  const mul3 = (A, B) => {
+    const C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) C[i][j] = A[i][0] * B[0][j] + A[i][1] * B[1][j] + A[i][2] * B[2][j];
+    return C;
+  };
+  const mulV = (A, v) => [A[0][0] * v[0] + A[0][1] * v[1] + A[0][2] * v[2], A[1][0] * v[0] + A[1][1] * v[1] + A[1][2] * v[2], A[2][0] * v[0] + A[2][1] * v[1] + A[2][2] * v[2]];
+  const addV = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+  let R = ROBOT.baseRot.map((r) => r.slice());
+  let p = ROBOT.mounts[side].slice();
+  for (let i = 0; i < 7; i++) {
+    p = addV(p, mulV(R, FR3_KIN[i].xyz));
+    const c = Math.cos(FR3_KIN[i].roll), s = Math.sin(FR3_KIN[i].roll);
+    R = mul3(R, [[1, 0, 0], [0, c, -s], [0, s, c]]);
+    const cq = Math.cos(q[i]), sq = Math.sin(q[i]);
+    R = mul3(R, [[cq, -sq, 0], [sq, cq, 0], [0, 0, 1]]);
+  }
+  p = addV(p, mulV(R, [0, 0, FR3_FLANGE_Z]));
+  const flangePos = p.slice();
+  p = addV(p, mulV(R, [0, 0, TL]));
+  return { tip: p, flange: flangePos, axisZ: [R[0][2], R[1][2], R[2][2]] };
+}
+
+// ------------------------------------------------------- IK for preview ----
+const BASE_ROT = new THREE.Matrix4().set(...ROBOT.baseRot[0], 0, ...ROBOT.baseRot[1], 0, ...ROBOT.baseRot[2], 0, 0, 0, 0, 1);
+function fkWorld(q, side) {
+  const m = ROBOT.mounts[side];
+  const M = new THREE.Matrix4().makeTranslation(m[0], m[1], m[2]).multiply(BASE_ROT.clone());
+  for (let i = 0; i < 7; i++) {
+    const k = FR3_KIN[i];
+    M.multiply(new THREE.Matrix4().makeTranslation(k.xyz[0], k.xyz[1], k.xyz[2]));
+    M.multiply(new THREE.Matrix4().makeRotationX(k.roll));
+    M.multiply(new THREE.Matrix4().makeRotationZ(q[i]));
+  }
+  M.multiply(new THREE.Matrix4().makeTranslation(0, 0, FR3_FLANGE_Z + TL));
+  return M;
+}
+function basisQuat(zAxis, yHint) {
+  const z = new THREE.Vector3(...zAxis).normalize();
+  const y = new THREE.Vector3(...yHint); y.addScaledVector(z, -y.dot(z)).normalize();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+function poseError(q, side, tp, tq) {
+  const M = fkWorld(q, side);
+  const p = new THREE.Vector3().setFromMatrixPosition(M);
+  const qc = new THREE.Quaternion().setFromRotationMatrix(M);
+  const dp = tp.clone().sub(p);
+  const de = tq.clone().multiply(qc.invert());
+  if (de.w < 0) { de.x = -de.x; de.y = -de.y; de.z = -de.z; de.w = -de.w; }
+  const s = Math.hypot(de.x, de.y, de.z);
+  const ang = 2 * Math.atan2(s, de.w);
+  const dr = s > 1e-9 ? new THREE.Vector3(de.x / s, de.y / s, de.z / s).multiplyScalar(ang) : new THREE.Vector3();
+  return { dp, dr, posErr: dp.length(), rotErr: dr.length() };
+}
+function solveLinear(A, b) {
+  const n = b.length; const M = A.map((r, i) => [...r, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let piv = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    const d = M[c][c] || 1e-12;
+    for (let j = c; j <= n; j++) M[c][j] /= d;
+    for (let r = 0; r < n; r++) { if (r === c) continue; const f = M[r][c]; for (let j = c; j <= n; j++) M[r][j] -= f * M[c][j]; }
+  }
+  return M.map((r) => r[n]);
+}
+function solveIK(side, targetPos, targetQuat, seed) {
+  const lim = ROBOT.limits;
+  const lo = lim.map((l) => l[0] + 0.03), hi = lim.map((l) => l[1] - 0.03);
+  let best = null;
+  const seeds = [seed];
+  for (let k = 1; k <= 5; k++) seeds.push(seed.map((v, i) => v + (k % 2 ? 0.35 : -0.3) * (i < 4 ? 0.5 : 0.8) * Math.sin(1.7 * k + i)));
+  for (const s0 of seeds) {
+    const q = s0.map((v, i) => Math.min(hi[i], Math.max(lo[i], v)));
+    let lambda = 0.025;
+    for (let it = 0; it < 160; it++) {
+      const { dp, dr, posErr, rotErr } = poseError(q, side, targetPos, targetQuat);
+      if (posErr < 1e-5 && rotErr < 2e-4) break;
+      const Wp = 1.0, Wr = 0.45;
+      const e = [dp.x * Wp, dp.y * Wp, dp.z * Wp, dr.x * Wr, dr.y * Wr, dr.z * Wr];
+      const J = [[], [], [], [], [], []];
+      const h = 1e-4;
+      const Mp = new THREE.Matrix4(), Mc = fkWorld(q, side);
+      const pc = new THREE.Vector3().setFromMatrixPosition(Mc);
+      const qcQ = new THREE.Quaternion().setFromRotationMatrix(Mc);
+      for (let j = 0; j < 7; j++) {
+        const qp = q.slice(); qp[j] += h;
+        Mp.copy(fkWorld(qp, side));
+        const pp = new THREE.Vector3().setFromMatrixPosition(Mp);
+        const qpQ = new THREE.Quaternion().setFromRotationMatrix(Mp);
+        const dqLocal = qpQ.multiply(qcQ.clone().invert());
+        if (dqLocal.w < 0) { dqLocal.x = -dqLocal.x; dqLocal.y = -dqLocal.y; dqLocal.z = -dqLocal.z; dqLocal.w = -dqLocal.w; }
+        const sn = Math.hypot(dqLocal.x, dqLocal.y, dqLocal.z);
+        for (let r = 0; r < 3; r++) {
+          J[r][j] = ((pp.getComponent(r) - pc.getComponent(r)) / h) * Wp;
+          J[r + 3][j] = (sn > 1e-12 ? ([dqLocal.x, dqLocal.y, dqLocal.z][r] / sn) * 2 * Math.atan2(sn, dqLocal.w) / h : 0) * Wr;
+        }
+      }
+      // J is d(residual)/dq where residual = (p - tp, rot_err); we want step reducing (tp - p, -rot_err) => dq = J^T (J J^T + l^2)^-1 e
+      const JJt = Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (_, k) => J[i].reduce((s, v, j) => s + v * J[k][j], 0) + (i === k ? lambda * lambda : 0)));
+      const y = solveLinear(JJt, e);
+      const dq = Array.from({ length: 7 }, (_, j) => J[0][j] * y[0] + J[1][j] * y[1] + J[2][j] * y[2] + J[3][j] * y[3] + J[4][j] * y[4] + J[5][j] * y[5]);
+      const n = Math.hypot(...dq);
+      const sc = n > 0.3 ? 0.3 / n : 1;
+      for (let j = 0; j < 7; j++) q[j] = Math.min(hi[j], Math.max(lo[j], q[j] + dq[j] * sc));
+    }
+    const fin = poseError(q, side, targetPos, targetQuat);
+    const score = fin.posErr + fin.rotErr * 0.2;
+    if (!best || score < best.score) best = { q: q.slice(), score, posErr: fin.posErr, rotErr: fin.rotErr };
+  }
+  return best;
+}
+
+// ---------------------------------------------------------------- poses ----
+const SEEDS = [
+  [0.0, -0.55, 0.0, -2.25, 0.0, 1.85, 0.75],
+  [0.2, -0.35, 0.0, -2.35, 0.0, 2.0, 0.6],
+  [-0.3, -0.7, 0.2, -2.0, 0.1, 1.6, 0.9],
+  [0.4, -0.2, -0.2, -2.4, 0.0, 2.2, 0.8],
+];
+function bestIK(side, target, zAxis, yHint) {
+  let best = null;
+  for (const s of SEEDS) {
+    const r = solveIK(side, new THREE.Vector3(...target), basisQuat(zAxis, yHint), s);
+    if (!best || r.score < best.score) best = r;
+  }
+  return best;
+}
+
+// Left arm: reaching down to pick a letter from the bench, tool straight down.
+// Right arm: hovering mid-transfer with a letter on the cup; tool faces camera.
+// Tool +Z is world down; the +Y hint turns the display face toward the camera.
+const L_TARGET = [-0.37, 0.028, 0.20];
+const ikL = bestIK('L', L_TARGET, [0, -1, 0], [0.72, 0, 0.69]);
+const R_TARGET = [0.48, 0.42, 0.10];
+const ikR = bestIK('R', R_TARGET, [0, -1, 0], [0.50, 0, 0.86]);
+
+const poses = {
+  main: { L: { q: ikL.q, vac: 0 }, R: { q: ikR.q, vac: 1 } },
+};
+function applyPose(p) {
+  if (typeof p === 'string') p = poses[p];
+  for (const side of ['L', 'R']) arms[side].setPose(p[side].q, p[side].vac);
+}
+applyPose(poses.main);
+
+// ------------------------------------------------------------- cameras ----
+const cams = {
+  main: { pos: [0.42, 1.10, 1.78], look: [0.0, 0.31, 0.03], fov: 31 },
+};
+function setCam(spec) {
+  cam.fov = spec.fov ?? 30;
+  cam.position.set(...spec.pos);
+  cam.lookAt(...spec.look);
+  cam.updateProjectionMatrix();
+}
+function toolCam(side, offset, lookOffset, fov) {
+  arms[side].group.updateMatrixWorld(true);
+  const tipW = new THREE.Vector3(); arms[side].tip.getWorldPosition(tipW);
+  const flW = new THREE.Vector3(); arms[side].flange.getWorldPosition(flW);
+  const look = flW.clone().lerp(tipW, 0.35).add(new THREE.Vector3(...(lookOffset || [0, 0, 0])));
+  const pos = tipW.clone().add(new THREE.Vector3(...offset));
+  return { pos: pos.toArray(), look: look.toArray(), fov };
+}
+function frameCam(side, jointIndex, localPos, localLook, fov) {
+  arms[side].group.updateMatrixWorld(true);
+  const frame = jointIndex < 0 ? arms[side].group : arms[side].joints[jointIndex];
+  const pos = frame.localToWorld(new THREE.Vector3(...localPos));
+  const look = frame.localToWorld(new THREE.Vector3(...localLook));
+  return { pos: pos.toArray(), look: look.toArray(), fov };
+}
+
+// ---------------------------------------------------------------- checks ----
+const checks = {};
+{
+  // 1. FK vs three world position for random q within limits
+  let maxErr = 0, maxAxisErr = 0;
+  const v = new THREE.Vector3();
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  for (const side of ['L', 'R']) {
+    for (let k = 0; k < 120; k++) {
+      const q = ROBOT.limits.map(([lo, hi]) => lo + (hi - lo) * rnd());
+      arms[side].setPose(q, 0);
+      arms[side].tip.getWorldPosition(v);
+      const fk = fkIndependent(q, side);
+      maxErr = Math.max(maxErr, v.distanceTo(new THREE.Vector3(...fk.tip)));
+      // tool axis check
+      const ax = new THREE.Vector3(0, 0, 1).transformDirection(arms[side].flange.matrixWorld);
+      maxAxisErr = Math.max(maxAxisErr, 1 - ax.dot(new THREE.Vector3(...fk.axisZ)));
+    }
+  }
+  checks.fk = { samples: 240, maxTipErrorM: maxErr, maxAxisDotError: maxAxisErr };
+
+  // 2. tip local coordinates + tool extent
+  const tp = arms.R.tip.position;
+  checks.tipLocal = tp.toArray();
+  checks.tipLocalZEqualsToolLength = Math.abs(tp.z - TL) < 1e-12 && tp.x === 0 && tp.y === 0;
+  let toolMaxZ = -Infinity, cupMaxZ = -Infinity;
+  arms.R.tool.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingBox(); toolMaxZ = Math.max(toolMaxZ, o.geometry.boundingBox.max.z); if (o === arms.R.cupMesh) cupMaxZ = o.geometry.boundingBox.max.z; } });
+  checks.toolExtent = { maxZ: toolMaxZ, cupMaxZ, toolLength: TL, allAtOrBelowTip: toolMaxZ <= TL + 1e-9 };
+
+  // 3. base dress stays on/above the mounting plane (z_urdf >= 0)
+  let baseMinZ = Infinity, baseMinMesh = '';
+  for (const side of ['L', 'R']) {
+    arms[side].dress.base.traverse((o) => {
+      if (o.isMesh) {
+        o.geometry.computeBoundingBox();
+        const mz = o.geometry.boundingBox.min.z;
+        if (mz < baseMinZ) { baseMinZ = mz; baseMinMesh = o.name; }
+      }
+    });
+  }
+  checks.baseDressMinZ = { z: baseMinZ, mesh: baseMinMesh };
+  checks.baseDressOnMountPlane = baseMinZ >= -1e-6;
+
+  // 4. vacuum LED + cup response
+  const A = arms.L;
+  A.setPose(ikL.q, 0);
+  const off = { emissive: A.ledRingMaterial.emissive.toArray(), intensity: A.ledRingMaterial.emissiveIntensity, cupScale: A.cupMesh.scale.toArray() };
+  A.setPose(ikL.q, 1);
+  const on = { emissive: A.ledRingMaterial.emissive.toArray(), intensity: A.ledRingMaterial.emissiveIntensity, cupScale: A.cupMesh.scale.toArray() };
+  A.setPose(ikL.q, 0.5);
+  const half = { emissive: A.ledRingMaterial.emissive.toArray(), intensity: A.ledRingMaterial.emissiveIntensity };
+  checks.vacuum = { off, half, on, changed: JSON.stringify(off.emissive) !== JSON.stringify(on.emissive) };
+  A.setPose(ikL.q, 0);
+
+  // 5. geometry / draw call counts
+  checks.arms = {};
+  for (const side of ['L', 'R']) {
+    const s = arms[side].stats;
+    const buckets = { links: 0, tool: 0, cup: 0, forearmDress: 0, baseDress: 0 };
+    const arm = arms[side];
+    const sum = (root) => { let t = 0; root.traverse((o) => { if (o.isMesh) { const g = o.geometry; t += (g.index ? g.index.count : g.attributes.position.count) / 3; } }); return Math.round(t); };
+    buckets.links = Math.round(sum(arm.group)) - sum(arm.tool) - sum(arm.dress.forearm) - sum(arm.dress.base);
+    buckets.tool = sum(arm.tool) - sum(arm.cupMesh);
+    buckets.cup = sum(arm.cupMesh);
+    buckets.forearmDress = sum(arm.dress.forearm);
+    buckets.baseDress = sum(arm.dress.base);
+    checks.arms[side] = {
+      triangles: s.triangles, drawCalls: s.drawCalls, meshes: s.meshes, materials: s.materials.length,
+      trianglesByPart: buckets,
+      perLink: Object.fromEntries(Object.entries(s.perLink).map(([k, n]) => [k, Math.round(n)])),
+    };
+  }
+  // 6. L/R sharing: link geometry + materials shared, LED/display per arm
+  {
+    const byName = (arm, n) => { let f = null; arm.group.traverse((o) => { if (!f && o.isMesh && o.name === n) f = o; }); return f; };
+    const l0 = byName(arms.L, '01_SHOULDER'), r0 = byName(arms.R, '01_SHOULDER');
+    const lt = byName(arms.L, 'FR3_L_tool_bodyAlu'), rt = byName(arms.R, 'FR3_R_tool_bodyAlu');
+    const ll = byName(arms.L, 'FR3_L_tool_tubeBlack'), rl = byName(arms.R, 'FR3_R_tool_tubeBlack');
+    const lc = byName(arms.L, 'FR3_L_cup'), rc = byName(arms.R, 'FR3_R_cup');
+    checks.sharing = {
+      linkGeometryShared: l0.geometry === r0.geometry,
+      linkMaterialShared: l0.material === r0.material,
+      toolStaticGeometryShared: lt.geometry === rt.geometry,
+      toolStaticMaterialShared: lt.material === rt.material,
+      dressGeometryShared: ll.geometry === rl.geometry,
+      ledRingMaterialPerArm: arms.L.ledRingMaterial !== arms.R.ledRingMaterial,
+      displayMaterialPerArm: arms.L.displayMaterial !== arms.R.displayMaterial,
+      cupGeometryNotShared: lc.geometry !== rc.geometry,
+    };
+  }
+  // 7. IK residual + dispose round-trip (extra arm, per-arm resources only)
+  checks.ik = { L: { posErr: ikL.posErr, rotErr: ikL.rotErr }, R: { posErr: ikR.posErr, rotErr: ikR.rotErr } };
+  {
+    const tmp = await createFr3Arm('R');
+    tmp.setPose(ikR.q, 1);
+    tmp.dispose();
+    const probe = arms.L.stats.triangles > 0 && arms.R.cupMesh.geometry.attributes.position.count > 0;
+    checks.dispose = { removedFromParent: tmp.group.parent === null, otherArmsIntact: probe, tmpTriangles: tmp.triangles, tmpDrawCalls: tmp.drawCalls };
+  }
+  checks.poses = poses.main;
+}
+applyPose(poses.main); // FK/vacuum checks scrambled the joints; restore the hero pose
+console.log('FR3_CHECKS ' + JSON.stringify(checks));
+
+// ----------------------------------------------------------------- API ----
+let lastShot = null;
+function render() { renderer.render(scene, cam); }
+window.__preview = {
+  checks,
+  arms,
+  render(spec) {
+    if (spec.pose) applyPose(spec.pose);
+    if (spec.envIntensity !== undefined) scene.environmentIntensity = spec.envIntensity;
+    if (spec.envRot !== undefined) scene.environmentRotation.y = spec.envRot;
+    if (spec.exposure !== undefined) renderer.toneMappingExposure = spec.exposure;
+    if (spec.keyIntensity !== undefined) key.intensity = spec.keyIntensity;
+    if (spec.rimIntensity !== undefined) rim.intensity = spec.rimIntensity;
+    if (spec.keyPos) key.position.set(...spec.keyPos);
+    setCam(spec.cam);
+    render();
+    lastShot = spec;
+    return true;
+  },
+  toolCam,
+  frameCam,
+  mainCam: cams.main,
+  poses,
+  solveIK, basisQuat, applyPose,
+  // 2x2 contact sheet of candidate poses (same camera) for pose tuning
+  sheet(candidates, camSpec) {
+    const cols = [0, 800, 0, 800], rowsTop = [0, 0, 500, 500];
+    renderer.setScissorTest(true);
+    candidates.slice(0, 4).forEach((cand, i) => {
+      applyPose(cand);
+      setCam(camSpec);
+      renderer.setViewport(cols[i], H - (rowsTop[i] + 500), 800, 500);
+      renderer.setScissor(cols[i], H - (rowsTop[i] + 500), 800, 500);
+      cam.aspect = 800 / 500; cam.updateProjectionMatrix();
+      renderer.render(scene, cam);
+    });
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, W, H);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  },
+  restoreMain() { applyPose('main'); setCam(cams.main); renderer.setViewport(0, 0, W, H); renderer.render(scene, cam); return true; },
+  toDataURL(type = 'image/jpeg', q = 0.94) { return canvas.toDataURL(type, q); },
+  project(side, local) {
+    const p = new THREE.Vector3(...local); arms[side].flange.localToWorld(p); p.project(cam);
+    return [(p.x * 0.5 + 0.5) * W, (-p.y * 0.5 + 0.5) * H];
+  },
+};
+window.__READY__ = true;
+</script>
+</body>
+</html>

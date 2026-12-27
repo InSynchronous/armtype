@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Studio set preview — clean white</title>
+<link rel="icon" href="data:," />
+<style>
+  html, body { margin: 0; background: #e9ecef; overflow: hidden; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../node_modules/three/build/three.module.js",
+    "three/addons/": "../node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="stage" width="1600" height="1000"></canvas>
+<script type="module">
+// Preview-only page for src/studio-env.js. The set itself is pure geometry +
+// materials; everything lighting/arm/letter related lives here.
+import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { createEnvironment } from '../src/studio-env.js';
+import { createFr3Arm, loadFr3Assets } from '../src/fr3-robot.js';
+import { createLetterFactory } from '../src/letters.js';
+import { LETTERS } from '../src/config.js';
+
+const params = new URLSearchParams(location.search);
+const num = (k, d) => (params.has(k) ? Number(params.get(k)) : d);
+const W = 1600, H = 1000;
+
+const canvas = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({
+  canvas, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance',
+});
+renderer.setPixelRatio(1);
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = num('exposure', 1.03);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap; // r187 PCF = 5-tap Vogel disk + radius
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe4e7ea);
+
+// ------------------------------------------------------------------ set ----
+const env = await createEnvironment({ renderer, anisotropy: 16 });
+scene.add(env.group);
+
+// -------------------------------------------------------------- HDRI rig ----
+const hdrFile = params.get('hdr') || 'photo_studio_01_2k.hdr';
+const hdr = await new HDRLoader().setDataType(THREE.HalfFloatType)
+  .loadAsync(`../assets/hdri/${hdrFile}`);
+hdr.mapping = THREE.EquirectangularReflectionMapping;
+const pmrem = new THREE.PMREMGenerator(renderer);
+const envTex = pmrem.fromEquirectangular(hdr).texture;
+scene.environment = envTex;
+scene.environmentIntensity = num('env', 0.82);
+scene.environmentRotation = new THREE.Euler(0, num('rot', 2.4), 0);
+pmrem.dispose();
+hdr.dispose();
+
+// Soft key from upper-left-front + gentle cool fill. Preview only.
+const key = new THREE.DirectionalLight(0xfff7ee, num('key', 2.6));
+key.position.set(-2.1, 3.3, 2.7);
+key.target.position.set(0, 0.22, -0.12);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -3.0;
+key.shadow.camera.right = 3.0;
+key.shadow.camera.top = 2.8;
+key.shadow.camera.bottom = -2.8;
+key.shadow.camera.near = 0.5;
+key.shadow.camera.far = 13;
+key.shadow.bias = -0.00025;
+key.shadow.normalBias = 0.022;
+key.shadow.radius = 4;
+if (params.get('shadows') !== '0') {
+  scene.add(key, key.target);
+}
+
+const fill = new THREE.DirectionalLight(0xe8f0ff, num('fill', 0.32));
+fill.position.set(2.6, 2.0, 2.4);
+fill.target.position.set(0, 0.2, 0.0);
+scene.add(fill, fill.target);
+
+// ------------------------------------------------------- preview-only arms ----
+// Frame 370 = word fully assembled + both arms parked (parkEnd). Pass ?frame=0
+// for the scattered start pose. Arms/letters are preview-only; the set does not
+// depend on them.
+const DEFAULT_FRAME = 370;
+let arms = null;
+const letterMeshes = {};
+let frame0 = null;
+const noActors = params.get('actors') === '0';
+if (!noActors) {
+  const traj = await (await fetch('../src/trajectory.json')).json();
+  frame0 = traj.frames[Math.min(traj.frames.length - 1, Math.max(0, num('frame', DEFAULT_FRAME)))];
+
+  await loadFr3Assets();
+  arms = { L: await createFr3Arm('L'), R: await createFr3Arm('R') };
+  scene.add(arms.L.group, arms.R.group);
+  for (const side of ['L', 'R']) {
+    const a = frame0.arms[side];
+    arms[side].setPose(a.q, a.vacuum ?? 0);
+  }
+
+  const factory = await createLetterFactory();
+  for (const l of LETTERS) {
+    const tile = factory.createTile(l);
+    const s = frame0.letters[l.id];
+    tile.position.fromArray(s.pos);
+    tile.rotation.y = s.yaw || 0;
+    scene.add(tile);
+    letterMeshes[l.id] = tile;
+  }
+}
+
+// ---------------------------------------------------------------- camera ----
+const camera = new THREE.PerspectiveCamera(36, W / H, 0.03, 40);
+const CAM = {
+  start: { pos: [0.06, 1.60, 2.08], look: [0, 0.02, 0.0], fov: 36 },
+  end: { pos: [0.03, 1.52, 1.86], look: [0, 0.02, 0.06], fov: 36 },
+  gantry: { pos: [0.32, 0.42, 0.92], look: [0, 0.22, -0.3], fov: 36 },
+  wall: { pos: [0.0, 0.75, 1.25], look: [0, 0.24, -0.4], fov: 30 },
+};
+function setCamera(c) {
+  camera.fov = c.fov ?? 36;
+  camera.position.fromArray(c.pos);
+  camera.lookAt(...c.look);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld(true);
+}
+setCamera(CAM[params.get('cam') || 'start']);
+
+// ----------------------------------------------------------------- checks ----
+function surfaceY(x, z) {
+  const rc = new THREE.Raycaster(new THREE.Vector3(x, 1.5, z), new THREE.Vector3(0, -1, 0));
+  const hits = rc.intersectObject(env.group, true);
+  return hits.length ? +hits[0].point.y.toFixed(5) : null;
+}
+const checks = {
+  envStats: env.stats,
+  rayTopAtMountL: surfaceY(-0.42, -0.24),
+  rayTopAtMountR: surfaceY(0.42, -0.24),
+  rayTopDeckFront: surfaceY(0.2, -0.2),
+  rayTopTableMid: surfaceY(0, 0.35),
+  rayTopTableFront: surfaceY(0.5, 0.85),
+  gridTextureImage: (() => { const i = renderer.info.memory; return { geometries: i.geometries, textures: i.textures }; })(),
+  frame: frame0 ? num('frame', DEFAULT_FRAME) : null,
+};
+console.log('STUDIO_CHECKS ' + JSON.stringify(checks));
+
+// Optional API self-test (?selftest=1): builds a second environment with no
+// renderer/scene options, checks the return contract, then disposes it.
+if (params.get('selftest') === '1') {
+  const tmp = await createEnvironment({});
+  const hasApi = !!tmp && !!tmp.group && !!tmp.stats && typeof tmp.dispose === 'function';
+  const triSame = tmp.stats.triangles === env.stats.triangles;
+  const textures = tmp.stats.textures;
+  const checksPass = Object.entries(tmp.stats.checks).filter(([, v]) => v === false).map(([k]) => k);
+  tmp.dispose();
+  console.log('STUDIO_SELFTEST ' + JSON.stringify({ hasApi, triSame, textures, checksPass, detached: !tmp.group.parent }));
+}
+
+// ---------------------------------------------------------------- render ----
+function render(spec = {}) {
+  if (spec.cam) setCamera(spec.cam);
+  renderer.render(scene, camera);
+  return true;
+}
+
+window.__preview = {
+  CAM,
+  render,
+  toDataURL(type = 'image/jpeg', quality = 0.93) { return canvas.toDataURL(type, quality); },
+  checks,
+  envStats: env.stats,
+  frameIndex: frame0 ? num('frame', DEFAULT_FRAME) : null,
+  info: () => ({ ...renderer.info.render, memory: { ...renderer.info.memory } }),
+};
+
+render();
+window.__READY__ = true;
+</script>
+</body>
+</html>

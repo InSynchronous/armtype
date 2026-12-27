@@ -1,0 +1,5 @@
+audited 555 frames, 691.4M arm vertices (low meshes)
+lowest arm vertex y: 0.016 m {"fi":355,"t":11.833,"side":"L","mesh":"FR3_L_cup"}
+robot-module tip vs trajectory FK: max 0 mm, max yaw 0 deg
+bench penetration check: OK
+letter-OBB vertex hits (outside each arm's own current pick): 0 raw / 0 grouped

@@ -1,0 +1,31 @@
+{
+  "name": "ahsan-foo-robot-sort",
+  "version": "1.0.0",
+  "description": "Dual-arm Jacobian IK letter sort films and the AHSAN.FOO Robot Sort Studio website",
+  "main": "index.js",
+  "scripts": {
+    "test": "node src/test-fr3-ik.js",
+    "plan": "node src/plan.js",
+    "plan:struggle": "node src/plan_struggle.js",
+    "audit": "node scripts/verify_trajectory.mjs && node scripts/audit_plan.mjs && node scripts/audit_geometry.mjs",
+    "audit:struggle": "node scripts/audit_struggle.mjs && node scripts/audit_geometry.mjs --traj=src/trajectory_struggle.json",
+    "render": "node src/render.mjs",
+    "build": "./scripts/build.sh",
+    "build:struggle": "./scripts/build-struggle.sh",
+    "audio": "python3 scripts/make_audio.py",
+    "hud": "python3 scripts/hud.py",
+    "start": "node server/index.mjs",
+    "site": "node server/index.mjs",
+    "glyphs": "node scripts/build-glyphs.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "opentype.js": "^2.0.2",
+    "playwright-core": "^1.66.1",
+    "three": "0.187.0"
+  },
+  "private": true
+}

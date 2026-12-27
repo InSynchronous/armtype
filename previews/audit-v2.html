@@ -1,0 +1,101 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { createFr3Arm } from '../src/fr3-robot.js';
+import { LETTERS, ROBOT } from '../src/config.js';
+
+const auditParams = new URLSearchParams(location.search);
+const trajRel = auditParams.get('traj') || 'src/trajectory.json';
+const trajUrl = '../' + trajRel.replace(/^\.\//, '') + '?cb=' + Date.now();
+const traj = await (await fetch(trajUrl)).json();
+const hasWindows = !!traj.contactWindows;
+const DEFS = Array.isArray(traj.letterDefs) && traj.letterDefs.length ? traj.letterDefs : LETTERS;
+const letterArm = Object.fromEntries(DEFS.map((L) => [L.id, L.side ?? L.arm]));
+const arms = { L: await createFr3Arm('L'), R: await createFr3Arm('R') };
+for (const s of ['L', 'R']) arms[s].group.updateMatrixWorld(true);
+
+function collect(arm) {
+  const out = [];
+  arm.group.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.computeBoundingSphere();
+    const pos = o.geometry.attributes.position;
+    out.push({ mesh: o, pos, count: pos.count, r: o.geometry.boundingSphere.radius });
+  });
+  return out;
+}
+const meshes = { L: collect(arms.L), R: collect(arms.R) };
+const v = new THREE.Vector3();
+const CONTACT = new Set(['approach', 'descend', 'grip', 'lift', 'transfer', 'lower', 'release', 'retract', 'settle']);
+
+function phaseAt(side, t) {
+  for (const c of traj.cycles[side]) {
+    if (t >= c.start - 1e-6 && t < c.end - 1e-6) {
+      const starts = c.phaseStarts || {}; let ph = 'approach';
+      for (const k of Object.keys(starts)) if (starts[k] <= t + 1e-6) ph = k;
+      return { id: c.id, phase: ph };
+    }
+  }
+  return null;
+}
+const H = DEFS.map((L) => ({ L, hw: L.width / 2, hd: L.depth / 2, hh: (L.thickness ?? 0.016) / 2 }));
+let minY = Infinity, minYInfo = null, hits = [], checkedVerts = 0, frames = 0;
+let maxTipErr = 0, maxYawErr = 0;
+const tipW = new THREE.Vector3(), qW = new THREE.Quaternion(), xAxis = new THREE.Vector3();
+const TOL = 0.0008;
+for (let fi = 0; fi < traj.frames.length; fi++) {
+  const frame = traj.frames[fi]; const t = frame.t;
+  frames++;
+  const boxes = H.map(({ L, hw, hd, hh }) => {
+    const s = frame.letters[L.id];
+    return { id: L.id, cx: s.pos[0], cy: s.pos[1], cz: s.pos[2], yaw: s.yaw, hw, hd, hh };
+  });
+  for (const side of ['L', 'R']) {
+    const a = frame.arms[side];
+    arms[side].setPose(a.q, a.vacuum ?? 0);
+    arms[side].group.updateMatrixWorld(true);
+    arms[side].tip.getWorldPosition(tipW);
+    maxTipErr = Math.max(maxTipErr, tipW.distanceTo(new THREE.Vector3(a.tip[0], a.tip[1], a.tip[2])));
+    arms[side].tip.getWorldQuaternion(qW);
+    xAxis.set(1, 0, 0).applyQuaternion(qW);
+    const fkYaw = Math.atan2(-xAxis.z, xAxis.x);
+    maxYawErr = Math.max(maxYawErr, Math.abs(Math.atan2(Math.sin(fkYaw - a.yaw), Math.cos(fkYaw - a.yaw))));
+    const act = phaseAt(side, t);
+    const skipBase = act && CONTACT.has(act.phase) ? act.id : null;
+    const skipSet = new Set();
+    if (hasWindows) {
+      for (const w of (traj.contactWindows[side] || [])) {
+        if (fi >= w.startFrame - 1 && fi <= w.endFrame + 1) skipSet.add(w.letterId);
+      }
+      for (const L of DEFS) {
+        if ((L.side ?? L.arm) === side && frame.letters[L.id] && frame.letters[L.id].held) skipSet.add(L.id);
+      }
+    }
+    for (const { mesh, pos, count, r } of meshes[side]) {
+      mesh.geometry.computeBoundingSphere();
+      const bs = mesh.geometry.boundingSphere.clone().applyMatrix4(mesh.matrixWorld);
+      if (bs.center.y - bs.radius > 0.36) continue; // cannot touch bench or flat letters
+      for (let i = 0; i < count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        checkedVerts++;
+        if (v.y < minY) { minY = v.y; minYInfo = { fi, t: +t.toFixed(3), side, mesh: mesh.name }; }
+        if (v.y > 0.05 || v.y < -0.01) continue;
+        for (const b of boxes) {
+          if (hasWindows ? skipSet.has(b.id) : skipBase === b.id) continue;
+          const dy = v.y - b.cy; if (Math.abs(dy) > b.hh + TOL) continue;
+          const dx = v.x - b.cx, dz = v.z - b.cz; if (dx * dx + dz * dz > 0.09) continue;
+          const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+          const lx = dx * c - dz * s, lz = dx * s + dz * c;
+          const px = b.hw + TOL - Math.abs(lx), pz = b.hd + TOL - Math.abs(lz), py = b.hh + TOL - Math.abs(dy);
+          if (px > 0 && pz > 0 && py > 0) {
+            hits.push({ fi, t: +t.toFixed(3), side, mesh: mesh.name, letter: b.id, pen: +Math.min(px, py, pz).toFixed(4), phase: act?.phase || 'park' });
+          }
+        }
+      }
+    }
+  }
+}
+const grouped = {};
+for (const h of hits) { const k = `${h.side}:${h.mesh}:${h.letter}:${h.phase}`; if (!grouped[k] || h.pen > grouped[k].pen) grouped[k] = h; }
+window.__AUDIT__ = { mode: hasWindows ? 'exploratory' : 'v2', traj: trajRel, frames, checkedVerts, minY: +minY.toFixed(5), minYInfo, tableOK: minY > -0.0012, maxTipErrMm: +(maxTipErr * 1000).toFixed(4), maxYawErrDeg: +(maxYawErr * 180 / Math.PI).toFixed(4), hits: hits.length, grouped: Object.values(grouped).sort((a, b) => b.pen - a.pen).slice(0, 30) };
+</script></body></html>

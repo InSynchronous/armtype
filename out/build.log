@@ -1,0 +1,269 @@
+== FR3 IK self-test ==
+PASS  1. FK vs three.js chain: joints/flange/tip positions  — max joint/flange/tip err 5.55e-16 m
+PASS  1. FK vs three.js chain: joint axes + flange rotation  — axis 7.22e-16, rot 1.61e-15
+PASS  2. analytic Jacobian vs central finite differences  — max linear err 2.15e-10 m/rad, angular err 2.10e-10 rad/rad
+PASS  3. rotation vector log/exp round trip (1e-12 .. pi)  — worst |w - log(exp(w))| = 1.11e-15 rad, tiny-angle err 0.00e+0
+PASS  4. tool frame Ry(yaw)Rx(+PI/2) and flange target mapping  — worst closed-check error 5.55e-17
+      q=0 example (L): flange [-0.332000, 0.986000, -0.240000]  tip [-0.332000, 0.891000, -0.240000]  R_flange = [[1.000000, 0.000000, 0.000000], [0.000000, 0.000000, -1.000000], [0.000000, 1.000000, 0.000000]]
+PASS  5. q=0 closed-form example (flange/tip/tool axis)  — max err 1.22e-16 m
+PASS  5. poseError zero at self-consistent vertical q=0 pose  — pos 0.00e+0 m, tilt 1.22e-16 rad, yaw 0.00e+0 rad
+PASS  6. random workspace convergence (solved targets)  — 174/174 reachable targets solved (180 sampled), worst pos 8.19e-9 m, tip 8.19e-9 m, rot 1.24e-9 rad, tilt 1.15e-9, yaw 4.59e-10
+PASS  6. workspace residuals under aim tolerance 1e-8  — worst pos 8.19e-9, rot 1.24e-9
+      example target L.A1.contactPick tip=[-0.559426, 0.016000, 0.063638] yaw=-0.350000
+      config target poses checked: 49; branches found min 15, max 40
+PASS  7. all config target poses reachable  — 49/49 reachable, worst best-branch joint margin 0.412 rad
+PASS  7. config target residuals under 1e-8  — pos 7.22e-9, tip 7.22e-9, rot 3.72e-10, tilt 3.67e-10, yaw 5.52e-11
+PASS  7. row layout matches LETTERS.place/order and gaps  — ROW width 1.3820 m + 8 gaps
+PASS  7. schedule cycles cover letters assigned to each arm  — L cycles 4, R cycles 5
+PASS  8. clampQ + limit handling from out-of-limit seed  — converged=true, residual pos 3.56e-9, rot 9.32e-9, iterations 97
+PASS  8. nullspace vector: ||J n|| ~ 0 and ||n|| = 1  — ||J n||_inf = 7.44e-17
+PASS  9. warm-started 36-step path (all frames converge, smooth)  — maxStep 0.0355 rad/frame, mean iter 3.53, max iter 4, worst pos 9.69e-9, rot 9.62e-9
+
+16/16 checks passed; failures: 0
+== trajectory plan ==
+[plan] L: 50 parkStart branches, 19 complete lifts (0.8 s), best minMargin 0.215 maxStep 0.176
+[plan] R: 51 parkStart branches, 15 complete lifts (0.7 s), best minMargin 0.290 maxStep 0.196
+[plan] 56 lift pairs scored; best score 1.702 (inter-arm 0.482 m centre / 0.361 m gap, margins 0.215/0.284)
+[plan] wrote src/trajectory.json (423 KB) and out/plan-report.md
+[plan] hard checks: PASS
+[plan] IK worst: pos 9.91e-9 m, tilt 4.07e-9, yaw 1.59e-9, rot 4.37e-9 rad; max step 0.2276 rad/frame (R q1 f55); boundary max 0.0344
+[plan] inter-arm: 0.4824 m centre, 0.3607 m surface gap; bench: links 0.0590 m, tool 0.0160 m, tip 0.01600 m
+[plan] letters: min gap 0.0155 m (overlaps 0); other-letter clearance 0.0339 m; finish L 10.95 s, R 12.22 s
+wrote out/letter_layout.json
+== independent trajectory checks ==
+--- v2 trajectory verification ---
+frames 420 @ 30 fps = 14s
+FK check: tip 0.0000 mm, yaw 0.0000 deg, tool-orientation max elem 4.07e-9
+joint limits: OK; max step L 0.1758 rad/frame, R 0.2276 rad/frame; vacuum step 0.365
+held letters: offset err 0.0000 mm, yaw err 0.0000 deg; transitions 18/18
+max per-frame letter jump: pos 0.0593 m, yaw 0.0457 rad
+footprint overlaps: 0 frames
+last arm motion: 12.23s (hold 1.77s)
+stats: {
+ "maxPosErr": 9.9139e-9,
+ "maxTiltErr": 4.0657e-9,
+ "maxYawErr": 1.5925e-9,
+ "maxRotErr": 4.3665e-9,
+ "maxTipErr": 1.0033e-8,
+ "ik": {
+  "totalSolves": 840,
+  "meanIter": 2.7238,
+  "maxIter": 5,
+  "tolerance": 1e-8,
+  "converged": true
+ },
+ "toolModel": {
+  "toolLength": 0.095,
+  "cupDiameter": 0.036,
+  "tipRadius": 0.018,
+  "note": "tip = flange + R_flange * [0,0,toolLength]; vertical tool has flange directly above tip"
+ },
+ "letterThickness": 0.016,
+ "limitViolations": 0,
+ "minLimitMargin": 0.21518,
+ "maxJointDelta": 0.22757,
+ "maxJointDeltaRadPerSec": 6.827,
+ "maxJointDeltaInfo": {
+  "dq": 0.22757,
+  "side": "R",
+  "f": 55,
+  "joint": 1,
+  "t": 1.8333,
+  "phase": "transfer N"
+ },
+ "maxBoundaryStraddleStep": 0.034383,
+ "maxBoundaryStraddleInfo": {
+  "dq": 0.034383,
+  "f": 179,
+  "t": 5.9667,
+  "t0": 5.9333,
+  "side": "R",
+  "joint": 3,
+  "boundary": "F transfer",
+  "boundaryT": 5.94
+ },
+ "minInterArmClearance": 0.48241,
+ "minInterArmClearanceInfo": {
+  "d": 0.48241,
+  "f": 198,
+  "t": 6.6,
+  "segL": "forearm-wrist",
+  "segR": "elbow-forearm"
+ },
+ "minInterArmSurfaceGap": 0.36073,
+ "minInterArmSurfaceGapInfo": {
+  "d": 0.36073,
+  "f": 198,
+  "t": 6.6,
+  "segL": "forearm-wrist",
+  "segR": "shoulder-elbow"
+ },
+ "minBenchClearance": 0.016,
+ "minBenchTipY": 0.016,
+ "minLetterGap": 0.015528,
+ "letterOverlaps": 0,
+ "finishTimes": {
+  "L": 10.95,
+  "R": 12.22
+ },
+ "lifts": {
+  "L": {
+   "root": 2,
+   "rootQ": [
+    -0.19106,
+    -0.9465,
+    -1.3251,
+    -2.4533,
+    -0.9836,
+    1.9029,
+    -0.90101
+   ],
+   "minMargin": 0.21518,
+   "maxStep": 0.17583,
+   "rms": 0.052559
+  },
+
+ALL CHECKS PASSED
+== independent three.js FK / clearance audit ==
+Independent audit of src/trajectory.json (three.js FK chain rebuilt from config.js)
+  three.js FK vs stored tip: max 8.21e-10 m; tilt from vertical: max 4.07e-9 rad; stored yaw vs FK: max 1.77e-9 rad
+  joint limits: 0 violations, min margin 0.2152 rad
+  max joint step: 0.2276 rad/frame (6.83 rad/s) on R q1 frame 55
+  stationary hold motion: 0.00e+0 rad/frame
+  inter-arm: centreline 0.4824 m (f198), surface gap 0.3607 m (f198)
+  bench: lowest link surface 0.0590 m, lowest tool/cup surface 0.0160 m, lowest cup tip 0.01600 m
+  arm/tool vs letters: other 0.0339 m (f104 R seg4 N); hover(min) 0.0920 m; contact 1.84e-11 m; held-vs-own-links 0.0430 m; held-vs-other-arm 0.3666 m; letter bottoms 0.00000 m
+  letter OBBs: min 3D gap 0.0155 m (O1/O2 f264, t=8.80 s), overlaps 0; start 0.0402 m, final 0.0360 m, adjacent row 0.0360 m
+  letter states: held mismatches 0, vacuum mismatches 0, held offset err 0.00e+0 m, start/final err 0.00e+0/1.11e-16, max letter move 0.0593 m (f186 F held true->true), max move across a held-state switch 6.04e-4 m (f295 A2 true->false)
+  schema: 420 frames, 2 arms × 7 joints, 9 letters, cycles 4/5
+  L: park move ends 10.950 s, 91 parkEnd frames (first frame 329, t=10.967 s)
+  R: park move ends 12.220 s, 53 parkEnd frames (first frame 367, t=12.233 s)
+
+AUDIT PASS: trajectory.json matches config.js and all independent checks hold.
+== real-mesh geometry audit (FR3 + vacuum tool vs bench + letters) ==
+audited 420 frames, 486.4M arm vertices (low meshes)
+lowest arm vertex y: 0.016 m {"fi":40,"t":1.333,"side":"L","mesh":"FR3_L_cup"}
+robot-module tip vs trajectory FK: max 0 mm, max yaw 0 deg
+bench penetration check: OK
+letter-OBB vertex hits (outside each arm's own current pick): 0 raw / 0 grouped
+== render 1080p frames ==
+Rendering 420 frames at 1920x1080 (jpg) with 2 worker(s)…
+Scene ready: 420 frames @ 30 fps, 14s | GPU: ANGLE (Apple, ANGLE Metal Renderer: Apple A18 Pro, Unspecified Version)
+  15/420 frames  (4.20 fps, 3.6s elapsed)
+  30/420 frames  (6.27 fps, 4.8s elapsed)
+  45/420 frames  (7.54 fps, 6.0s elapsed)
+  60/420 frames  (8.41 fps, 7.1s elapsed)
+  75/420 frames  (9.02 fps, 8.3s elapsed)
+  90/420 frames  (9.46 fps, 9.5s elapsed)
+  105/420 frames  (9.82 fps, 10.7s elapsed)
+  120/420 frames  (10.04 fps, 11.9s elapsed)
+  135/420 frames  (10.31 fps, 13.1s elapsed)
+  150/420 frames  (10.53 fps, 14.2s elapsed)
+  165/420 frames  (10.73 fps, 15.4s elapsed)
+  180/420 frames  (10.87 fps, 16.6s elapsed)
+  195/420 frames  (11.00 fps, 17.7s elapsed)
+  210/420 frames  (11.13 fps, 18.9s elapsed)
+  225/420 frames  (11.23 fps, 20.0s elapsed)
+  240/420 frames  (11.30 fps, 21.2s elapsed)
+  255/420 frames  (11.33 fps, 22.5s elapsed)
+  270/420 frames  (11.39 fps, 23.7s elapsed)
+  285/420 frames  (11.42 fps, 24.9s elapsed)
+  300/420 frames  (11.47 fps, 26.2s elapsed)
+  315/420 frames  (11.51 fps, 27.4s elapsed)
+  330/420 frames  (11.55 fps, 28.6s elapsed)
+  345/420 frames  (11.59 fps, 29.8s elapsed)
+  360/420 frames  (11.60 fps, 31.0s elapsed)
+  375/420 frames  (11.62 fps, 32.3s elapsed)
+  390/420 frames  (11.65 fps, 33.5s elapsed)
+  405/420 frames  (11.68 fps, 34.7s elapsed)
+  420/420 frames  (11.66 fps, 36.0s elapsed)
+Done in 36.2s -> /Users/aa103869/Documents/Default Project/robot-sort/frames
+== audio bed ==
+wrote /Users/aa103869/Documents/Default Project/robot-sort/out/audio.wav  duration=14.00s  peak=-8.24 dBFS (pre-norm)  rms=-23.77 dBFS
+release times: [(2.44, 'A1'), (4.92, 'H'), (7.31, 'S'), (9.83, 'A2'), (2.32, 'N'), (4.42, 'DOT'), (6.66, 'F'), (8.84, 'O1'), (11.14, 'O2')]
+== encode main ==
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+color_range=tv
+color_space=bt709
+r_frame_rate=30/1
+nb_frames=420
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+nb_frames=658
+duration=14.000000
+size=24124805
+bit_rate=13785602
+== encode silent ==
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+color_range=tv
+color_space=bt709
+r_frame_rate=30/1
+nb_frames=420
+duration=14.000000
+size=23759063
+bit_rate=13576607
+== annotated HUD cut ==
+  hud 40/420
+  hud 80/420
+  hud 120/420
+  hud 160/420
+  hud 200/420
+  hud 240/420
+  hud 280/420
+  hud 320/420
+  hud 360/420
+  hud 400/420
+  hud 420/420
+wrote frames_hud
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+color_range=tv
+color_space=bt709
+r_frame_rate=30/1
+nb_frames=420
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+nb_frames=658
+duration=14.000000
+size=21413813
+bit_rate=12236464
+== poster ==
+== QA stills + contact sheet ==
+== ffprobe ==
+index=0
+codec_name=h264
+codec_type=video
+width=1920
+height=1080
+pix_fmt=yuv420p
+r_frame_rate=30/1
+nb_frames=420
+index=1
+codec_name=aac
+codec_type=audio
+sample_rate=48000
+channels=2
+r_frame_rate=0/0
+nb_frames=658
+duration=14.000000
+size=24124805
+bit_rate=13785602
+== contact sheet (2 fps -> 4x7) ==
+wrote previews/qa/main

@@ -1,0 +1,13 @@
+Independent audit of src/trajectory_struggle.json (three.js FK chain rebuilt from config.js)
+  frames 555 @ 30 fps = 18.5s; attempts L: A1×1,H×2,S×1,A2×2 | R: N×2,DOT×2,F×1,O1×2,O2×1
+  FK vs stored tip: max 7.89e-10 m; stored yaw vs FK: max 4.99e-10 rad; tilt: max 4.77e-9 rad; flange-above-tip error: 4.53e-10 m
+  joint limits: 0 violations, min margin 0.2203 rad (L q2 f147)
+  joint smoothness: max step 0.3068 rad/frame (9.21 rad/s, R q4 f241 t=8.033s)
+  inter-arm: centreline 0.3762 m (f366), surface gap 0.2594 m (f366) [floors 0.20 / 0.03]
+  bench: lowest link surface 0.0590 m (f350 L seg3), lowest tool 0.0160 m, lowest cup tip 0.01600 m
+  arm/tool vs letters: other 0.0107 m (f346 R seg4 F); own target in contact windows 0.0000 m; own held vs links 0.0430 m; held vs other arm 0.1400 m (A1 seg0 f47)
+  letter OBBs: min 3D gap 0.0135 m (F/O1 f383 t=12.77s footprintOverlap=false), overlaps 0, final row min gap 0.0360 m
+  letters: held-state mismatches 0, held offset err 7.73e-10 m, resting-pose err 1.11e-16, max move 0.0896 m (f281 F true->true), max jump across attach/detach 7.87e-9 m (f75 A1); vacuum step max 0.500
+  finish: L stable f423 (14.100s), hold 132f/4.40s | R stable f528 (17.600s), hold 27f/0.90s
+
+AUDIT PASS: trajectory_struggle.json matches config.js and all independent checks hold.
