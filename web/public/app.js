@@ -26,9 +26,14 @@ const FALLBACK_CONFIG = {
 
 const SAMPLE = {
   id: 'sample', isSample: true, text: 'AHSAN.FOO', style: 'unsteady', palette: 'split', duration: 18.5,
-  videoUrl: '/site/sample.mp4', posterUrl: '/site/sample-poster.jpg',
+  videoUrl: 'sample.mp4', posterUrl: 'sample-poster.jpg',
   missed: 5, aborted: 6, letters: 9,
 };
+
+// GitHub Pages (and any other static host) has no Node renderer behind /api.
+// Detect it so the form explains itself instead of failing with a bare 404.
+const STATIC_PREVIEW = location.hostname.endsWith('.github.io');
+const STATIC_MESSAGE = "This is a static preview — there's no renderer on GitHub Pages. Run `npm start` locally to generate films.";
 
 const TIMELINE_LABEL = {
   queued: 'Waiting for the renderer',
@@ -260,7 +265,7 @@ function renderChips(list) {
 }
 
 function downloadHrefFor(film) {
-  if (film.isSample) return '/site/sample.mp4';
+  if (film.isSample) return 'sample.mp4';
   const slug = film.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'film';
   return `/jobs/${encodeURIComponent(film.id)}/video.mp4?download=1&name=${encodeURIComponent(slug + '-robot-sort.mp4')}`;
 }
@@ -449,6 +454,11 @@ async function startGeneration(payload) {
   renderChips([]);
   showOverlayLoading(payload.text, 2, 'Warming up the studio');
   announce(`Rendering ${payload.text}. This can take up to a minute.`);
+
+  if (STATIC_PREVIEW) {
+    failGeneration(STATIC_MESSAGE);
+    return;
+  }
 
   if (window.matchMedia('(max-width: 960px)').matches) {
     el.stageCard.scrollIntoView({ behavior: state.reducedMotion ? 'auto' : 'smooth', block: 'start' });
@@ -656,6 +666,11 @@ async function init() {
       state.config = { ...FALLBACK_CONFIG, ...cfg, layout: { ...FALLBACK_CONFIG.layout, ...(cfg.layout || {}) }, glyphs: cfg.glyphs || {} };
     }
   } catch (_) { /* keep fallback config; server errors surface on submit */ }
+
+  if (STATIC_PREVIEW) {
+    const fine = document.querySelector('.fineprint');
+    if (fine) fine.textContent = 'Static preview. Run `npm start` locally to generate films — GitHub Pages has no renderer.';
+  }
 
   renderExamples();
   setSegmented(el.styleControl, 'style', state.style, el.styleHelp);

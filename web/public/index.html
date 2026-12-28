@@ -6,9 +6,9 @@
   <title>AHSAN.FOO — Robot Sort Studio</title>
   <meta name="description" content="Type a word. Two Franka FR3 arms sort it into a silent, all-white 1080p film." />
   <meta name="theme-color" content="#f4f4f1" />
-  <link rel="icon" href="/site/favicon.svg" type="image/svg+xml" />
-  <link rel="preload" href="/site/fonts/Poppins-ExtraBold.ttf" as="font" type="font/ttf" crossorigin />
-  <link rel="stylesheet" href="/site/styles.css" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preload" href="fonts/Poppins-ExtraBold.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to the studio</a>
@@ -93,7 +93,7 @@
           </div>
 
           <div class="stage-frame" id="stage-frame">
-            <video id="preview" class="preview" controls playsinline muted loop preload="metadata" poster="/site/sample-poster.jpg" aria-label="Example robot sort film"></video>
+            <video id="preview" class="preview" controls playsinline muted loop preload="metadata" poster="sample-poster.jpg" aria-label="Example robot sort film"></video>
 
             <div class="frame-overlay" id="frame-overlay" hidden>
               <div class="overlay-inner">
@@ -125,7 +125,7 @@
                 <li>All-white set</li>
               </ul>
             </div>
-            <a class="btn btn-download" id="download-btn" href="/site/sample.mp4" download="ahsan-foo-sample.mp4">
+            <a class="btn btn-download" id="download-btn" href="sample.mp4" download="ahsan-foo-sample.mp4">
               <svg class="btn-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 3.5v8.5m0 0 3.4-3.4M10 12l-3.4-3.4M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span id="download-label">Download sample</span>
             </a>
@@ -169,6 +169,6 @@
     <p style="max-width: 640px; margin: 24px auto; padding: 0 24px; font-family: system-ui, sans-serif;">This studio needs JavaScript to render films. Turn it on and reload the page.</p>
   </noscript>
   <div id="live-region" class="sr-only" aria-live="polite"></div>
-  <script type="module" src="/site/app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

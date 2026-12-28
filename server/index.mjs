@@ -564,6 +564,17 @@ const server = http.createServer(async (req, res) => {
       return serveFile(req, res, full, { cache });
     }
 
+    // Root-level assets mirror the relative URLs the same files use on GitHub
+    // Pages, where the site is served from the repo subpath instead of /site/.
+    const ROOT_ASSETS = new Set(['/styles.css', '/app.js', '/favicon.svg', '/sample.mp4', '/sample-poster.jpg']);
+    if ((ROOT_ASSETS.has(p) || p.startsWith('/fonts/')) && (method === 'GET' || method === 'HEAD')) {
+      const rel = p === '/fonts/Poppins-ExtraBold.ttf' || p === '/fonts/OFL.txt' ? p.slice(1) : p.slice(1);
+      const full = safeSitePath(rel);
+      if (!full) return notFound(res);
+      const cache = /\.(mp4|jpg|png|ttf|svg)$/i.test(full) ? 'public, max-age=3600' : 'no-cache';
+      return serveFile(req, res, full, { cache });
+    }
+
     return notFound(res);
   } catch (err) {
     console.error('[site] request error:', err);
