@@ -2,11 +2,11 @@
 
 Two official Franka FR3 arms with vacuum cups sort flat painted letters into `AHSAN.FOO`. No ML policy. Every joint angle comes from Jacobian inverse kinematics.
 
-There are two reference cuts and a website now. The clean 14 s pass is a bright white studio with a blue graph-paper tabletop and brushed-aluminum gantry. The 18.5 s silent struggle cut drops the grid, trim, gantry tower and every post effect for an all-white infinity cove and a low white plinth, then makes the arms fumble picks and placements on purpose. The studio site lets anyone type their own text and render a film in that minimal look.
+There are two reference cuts and a website now. The clean 14 s pass is a bright white studio with a blue graph-paper tabletop and brushed-aluminum gantry. The 18.5 s silent struggle cut drops the grid, trim, gantry tower and every post effect for an all-white infinity cove and a low white plinth, then makes the arms fumble picks and placements on purpose. The studio site lets anyone type their own text and render a film in that minimal look, entirely inside the browser tab.
 
-[GitHub: InSynchronous/armtype](https://github.com/InSynchronous/armtype) · [Live preview on GitHub Pages](http://arms.ahsan.foo/)
+[GitHub: InSynchronous/armtype](https://github.com/InSynchronous/armtype) · [Web app on GitHub Pages](https://insynchronous.github.io/armtype/)
 
-![AHSAN.FOO Robot Sort Studio homepage](previews/site/desktop-initial.png)
+![AHSAN.FOO Robot Sort Studio homepage](previews/site/webapp-home.png)
 
 ## watch it
 
@@ -21,22 +21,22 @@ There are two reference cuts and a website now. The clean 14 s pass is a bright 
 
 ## the studio website
 
-`npm start` serves the Robot Sort Studio at `http://localhost:4173`; it binds `0.0.0.0` and logs the LAN URL too, so other people on the network can open it. Set `PORT` or `HOST` to change either. Type up to 10 letters, pick Unsteady or Steady and Split, Blue or Gold, watch the frame count move, then play and download the silent 1080p MP4.
+Live at **https://insynchronous.github.io/armtype/** (redirects to the custom domain `arms.ahsan.foo`). Planning, Three.js rendering, H.264 encoding and MP4 muxing all run in the visitor's browser tab. No studio server, no ffmpeg on the host, no signup.
 
-| Rendering a film | A generated `HELLO WORLD` |
+| Rendering a film in the tab | A generated `HELLO WORLD` |
 | --- | --- |
-| ![Studio rendering HELLO WORLD with live frame count](previews/site/desktop-rendering.png) | ![Final frame of the generated HELLO WORLD film](previews/site/generated-helloworld-poster.jpg) |
+| ![Studio rendering HELLO WORLD with live frame count](previews/site/webapp-rendering.png) | ![Final frame of the generated HELLO WORLD film](previews/site/webapp-generated-poster.jpg) |
 
 | On a phone | When a render fails |
 | --- | --- |
-| ![Mobile studio showing the generated film and download button](previews/site/mobile-playing.png) | ![Failure state with a Try again button](previews/site/desktop-error.png) |
+| ![Mobile studio showing a generated film and download buttons](previews/site/webapp-mobile.png) | ![Failure state with a Try again button](previews/site/desktop-error.png) |
 
-- **The page** (`web/public/index.html`, `styles.css`, `app.js`; no framework, no external requests). Type and controls sit on the left, a 16:9 stage on the right. Poppins ExtraBold is the only webfont; UI copy uses the system sans. The stage opens on the AHSAN.FOO minimal cut, shows the real frame count while a job renders, switches to a retry panel on failure, and keeps the last six films in `localStorage`. `/` focuses the text field. Reduced-motion users get the poster and no autoplay.
-- **The server** (`server/index.mjs`; plain Node `http`). `POST /api/generate` validates and queues `{text, style, palette}`; 8 jobs can wait or run at once, with a 20-per-10-minute cap per IP. One Chromium render runs at a time: plan, render frames (`src/render.mjs`, 1920×1080, 30 fps, 2 workers, `look=minimal`), encode H.264 with ffmpeg (video only), grab a poster. `GET /api/jobs/:id` reports stage and percent; film routes support HTTP Range and `?download=1`. Raw frames are deleted after encoding, and the 30 newest jobs stay in `jobs/`.
+- **The page** (`web/public/index.html`, `styles.css`, `app.js`; no framework, no external requests). Type and controls sit on the left, a 16:9 stage on the right. Poppins ExtraBold is the only webfont; UI copy uses the system sans. The stage opens on the AHSAN.FOO minimal cut, shows the real frame count as it renders, switches to a retry panel on failure, and keeps the last six films for the tab's session. `/` focuses the text field. Reduced-motion users get the poster and no autoplay. Every generated film can be downloaded as MP4 or as a ZIP holding `video.mp4`, `poster.jpg` and `film-info.txt`.
+- **No backend.** `web/public/app-planner.js` (55 KB) bundles the FR3 Jacobian IK and the text-to-trajectory generator from `src/fr3_ik.js` and `src/generator/`. `web/public/film-engine.js` (1.0 MB) bundles Three.js plus the white cove, official FR3 meshes, vacuum tools, letter factory and minimal post preset. `web/public/assets/` holds only what the renderer asks for: 8 FR3 DAEs, one 2k HDRI and the Poppins typeface JSON (36 MB total, fetched once and cached by the browser). `web/public/video-worker.js` runs WebCodecs `VideoEncoder` (H.264 High) off the main thread, wraps the AVCC samples in a hand-written ISO BMFF MP4 muxer, and packs the MP4, poster and info into a ZIP with its own stored-ZIP writer. `scripts/build-web.mjs` rebuilds the two bundles and copies the assets.
+- **Fast path and fallback.** On a secure origin with WebCodecs (GitHub Pages HTTPS, localhost, current Chrome/Edge/Safari) the main thread renders 1280×720 frames, posts each to the worker as a `VideoFrame`, and the worker encodes faster than real time. Measured here: `HELLO WORLD`, 546 frames and 18.2 s of film, planned, rendered, encoded and muxed in **9.2 s**; `NICE!` (349 frames) in 6.1 s. Output is H.264 High, 1280×720, 30 fps, yuv420p, about 5.4 Mbps (12.3 MB for `HELLO WORLD`), validated with ffprobe. Without WebCodecs, such as the current insecure `http://` custom-domain origin or an older browser, the page falls back to real-time `MediaRecorder` on the same rendered canvas: Chrome on HTTP recorded `OK!` (6.9 s of film) in 7.8 s as H.264 Baseline MP4; other browsers may produce WebM and do not get the ZIP button. When the custom domain's HTTPS certificate finishes provisioning, that origin gets the fast path too.
 - **Text to motion** (`src/generator/`). `scripts/build-glyphs.mjs` bakes `assets/fonts/glyphs.generated.json`: metrics plus top and mid grip points for 45 glyphs, each chosen so a 36 mm cup seals on solid ink (smallest inscribed radius 18.6 mm at 18 cm cap height). `glyphs.js` normalizes text, lays out a baseline-aligned row, widens gaps for 1–3 letters so the arms stay apart, and scatters tiles into a five-slot bank per arm. Front slots use the mid grip; rear slots use the top grip and slide toward the shoulder until the cup contact is inside reach. `plan.js` writes target programs and solves every frame with the same FR3 LM/Jacobian IK. Unsteady adds 10–15 Hz chatter, overshoots, double-pumps, missed grasps and aborted placements; Steady runs one clean pass. A deterministic retry ladder (scale, arm stagger, then a slower move tempo; 18 tries) handles crowded strings before giving up. `validate.js` rejects any take with a joint-limit violation, a step over 0.47 rad/frame, a capsule/letter/bench hit, an inter-arm surface gap under 1.8 cm or a letter overlap.
-- **Dynamic scene.** `src/scene.js` takes `traj=` for the timeline and `look=minimal` for the white cove, zero-post preset and camera; `src/letters.js` builds `TextGeometry` per `letterDefs` entry, including per-tile scale and a text period on the baseline. Neither reference cut changed.
-- **Numbers.** I ran 160 texts through the final generator (55 curated in each style, plus 50 random texts) from seed 7: 160 planned and passed validation, 136 on the first try, 44 ms average planning, 762 ms worst, 24.1 s longest film, glyph scales 0.734–1.22. Real-mesh Chromium audits on generated HELLO WORLD (546 frames, 698.7M vertices), OK! (207 frames, 210.5M) and AHSAN.FOO (546 frames, 663.4M) all returned zero letter-box hits and zero bench penetrations, lowest vertex y = 0.016 m. End to end here: 3-letter steady 8.6 s, 9-letter AHSAN.FOO 25.3 s, 10-letter HELLO WORLD around 35 s. Output has one H.264 stream and no audio stream.
-- **GitHub Pages** serves the static site from `web/public` at http://arms.ahsan.foo/ (custom domain on the `armtype` project site; https://insynchronous.github.io/armtype/ redirects there — see `.github/workflows/pages.yml`). Pages has no backend, so that deployment is a preview: the sample film plays and the form explains that rendering needs the local server. **To put generation on the public internet**, run Node 22+, ffmpeg and a Chromium binary with working hardware WebGL (`CHROME_PATH` if the default Playwright cache path doesn't exist) on a small VPS, then put Caddy or nginx in front for TLS. `render.mjs` refuses software WebGL on purpose, so a GPU-less container needs a real GL setup; renders are serialized anyway. Also note the queue and rate limits are in memory, so they reset on restart.
+- **Numbers.** 160 texts through the final generator (55 curated in each style, plus 50 random texts) from seed 7: 160 planned and passed validation, 136 on the first try, 44 ms average planning, 762 ms worst, 24.1 s longest planned film, glyph scales 0.734–1.22. Real-mesh Chromium audits on generated HELLO WORLD (546 frames, 699M vertices), OK! (207 frames, 210M) and AHSAN.FOO (546 frames, 663M) returned zero letter-box hits and zero bench penetrations, lowest vertex y = 0.016 m. Those reference audits use the 1080p CLI renderer; the browser renderer uses the same meshes, camera and trajectory math at 720p.
+- **Hosting.** `.github/workflows/pages.yml` deploys `web/public` to GitHub Pages on pushes that touch the site; `web/public/CNAME` pins `arms.ahsan.foo`. For local development run `npm start` (static host on port 4173 plus the legacy `/api/*` Node renderer, which the site no longer calls). Outside the page itself nothing needs to run on a server.
 
 ## the look
 
@@ -148,13 +148,14 @@ scripts/qa_struggle.sh
 - `src/struggle-program.js`, `src/plan_struggle.js`, `src/trajectory_struggle.json`, `out/plan-report-struggle.md`: exploratory timeline (chatter, misses, test lifts, aborted placements), IK solve and cycle/beat log.
 - `scripts/audit_struggle.mjs`, `scripts/build-struggle.sh`, `scripts/qa_struggle.sh`: independent checks, build and QA for the struggle cut.
 - `src/generator/`: text normalization, glyph table and layout (`glyphs.js`), target builder (`builder.js`), IK planner (`plan.js`), validation (`validate.js`).
-- `server/index.mjs`: website server, job queue, Chromium/ffmpeg pipeline, Range file serving.
-- `web/public/`: static site (HTML/CSS/JS, favicon, Poppins display font, sample film and poster).
+- `web/src/planner-entry.js`, `web/src/film-engine.js`, `scripts/build-web.mjs`: browser bundles for the IK planner and Three.js film studio, plus asset copying.
+- `web/public/`: the whole web app: HTML/CSS/JS, `app-planner.js`, `film-engine.js`, `video-worker.js` (WebCodecs + MP4/ZIP muxer), `assets/` (FR3, HDRI, font), sample film and poster.
+- `server/index.mjs`: optional local static host and legacy `/api/*` Node job queue; the website does not depend on it.
 - `scripts/build-glyphs.mjs`, `assets/fonts/glyphs.generated.json`: glyph metrics and vacuum-grip table for the generator.
 - `jobs/`: generated films (`<id>/video.mp4`, `poster.jpg`, `trajectory.json`, `job.json`); runtime output, 30 newest kept.
 - `src/studio-env.js`: clean white tabletop + blue grid, plain white wall, minimal aluminum gantry (clean cut).
 - `src/minimal-env.js`: all-white tabletop/cove/wall sweep and low white plinth (minimal cut; 4 meshes, 0 textures).
-- `src/studio-lighting.js`: HDRI + clean studio light rig and gobo (gobo and wall wash run at zero in minimal).
+- `src/studio-lighting.js`: HDRI + clean studio light rig and gobo (gobo and wall wash run at zero in minimal; accepts `hdri` and `fontUrl` overrides for the browser bundle).
 - `src/fr3-robot.js`: official FR3 mesh assembly, PBR remap, vacuum tool and dress pack.
 - `src/letters.js`: flat 16 mm extruded tiles, painted enamel materials, lathed period disc.
 - `src/postfx.js`, `src/scene.js`, `src/render.mjs`: composer chain, assembly, deterministic Chromium capture.

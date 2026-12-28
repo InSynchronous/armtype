@@ -553,26 +553,15 @@ const server = http.createServer(async (req, res) => {
       return serveFile(req, res, path.join(JOBS_DIR, id, file), { cache: 'private, max-age=3600' });
     }
 
-    if ((p === '/' || p === '/index.html') && (method === 'GET' || method === 'HEAD')) {
-      return serveFile(req, res, path.join(SITE_DIR, 'index.html'), { cache: 'no-cache' });
-    }
-
-    if (p.startsWith('/site/') && (method === 'GET' || method === 'HEAD')) {
-      const full = safeSitePath(decodeURIComponent(p.slice('/site/'.length)));
-      if (!full) return notFound(res);
-      const cache = /\.(mp4|jpg|png|ttf|svg)$/i.test(full) ? 'public, max-age=3600' : 'no-cache';
-      return serveFile(req, res, full, { cache });
-    }
-
-    // Root-level assets mirror the relative URLs the same files use on GitHub
-    // Pages, where the site is served from the repo subpath instead of /site/.
-    const ROOT_ASSETS = new Set(['/styles.css', '/app.js', '/favicon.svg', '/sample.mp4', '/sample-poster.jpg']);
-    if ((ROOT_ASSETS.has(p) || p.startsWith('/fonts/')) && (method === 'GET' || method === 'HEAD')) {
-      const rel = p === '/fonts/Poppins-ExtraBold.ttf' || p === '/fonts/OFL.txt' ? p.slice(1) : p.slice(1);
+    // Static site: everything under web/public (the browser app needs no API).
+    if (method === 'GET' || method === 'HEAD') {
+      let rel;
+      try { rel = p === '/' ? 'index.html' : decodeURIComponent(p.slice(1)); } catch (_) { return notFound(res); }
       const full = safeSitePath(rel);
-      if (!full) return notFound(res);
-      const cache = /\.(mp4|jpg|png|ttf|svg)$/i.test(full) ? 'public, max-age=3600' : 'no-cache';
-      return serveFile(req, res, full, { cache });
+      if (full && fs.existsSync(full) && fs.statSync(full).isFile()) {
+        const cache = /\.(mp4|jpg|jpeg|png|ttf|svg|dae|hdr)$/i.test(full) ? 'public, max-age=3600' : 'no-cache';
+        return serveFile(req, res, full, { cache });
+      }
     }
 
     return notFound(res);

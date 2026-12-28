@@ -191,7 +191,7 @@ async function loadStudioEnv(renderer, scene, settings) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
   const requested = settings.hdri || HDRI_DEFAULT;
-  const candidates = [requested, ...HDRI_FALLBACKS.filter((u) => u !== requested)];
+  const candidates = [requested, ...(Array.isArray(settings.hdriFallbacks) ? settings.hdriFallbacks : HDRI_FALLBACKS).filter((u) => u !== requested)];
   const loader = new HDRLoader();
   let hdr = null, used = null;
   for (const url of candidates) {

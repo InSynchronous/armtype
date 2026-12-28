@@ -1,113 +1,81 @@
 {
+  "base": "http://127.0.0.1:4175/armtype/",
   "errors": [],
-  "viewports": {
-    "desktop": {
-      "overflowX": 0,
-      "bodyH": 1179,
-      "paused": true,
-      "h1Font": "60px"
-    },
-    "tablet-768": {
-      "overflowX": 0,
-      "bodyH": 1879,
-      "paused": true,
-      "h1Font": "61.44px"
-    },
-    "wide-1920": {
-      "overflowX": 0,
-      "bodyH": 1179,
-      "paused": true,
-      "h1Font": "60px"
-    },
-    "mobile": {
-      "overflowX": 0,
-      "bodyH": 2067,
-      "paused": true
-    }
-  },
   "flows": {
-    "typed": {
-      "count": "10",
-      "disabled": false,
-      "help": "A\u2013Z, 0\u20139 and . , ! ? - + & : ' \u00b7 spaces make gaps",
-      "h1Lines": 2
-    },
-    "rendering": {
-      "label": "Rendering 13%",
-      "pct": "13%",
-      "stage": "Rendering 30 / 546 frames",
-      "badge": "Rendering",
-      "btnDisabled": true,
-      "inputDisabled": true,
-      "previewInert": true
-    },
-    "done": {
-      "title": "HELLO WORLD",
-      "sub": "18.2 s \u00b7 1920\u00d71080 \u00b7 30 fps \u00b7 silent",
-      "note": "Unsteady \u00b7 18.2 s",
-      "badge": "Your film",
-      "chips": [
-        "4 missed picks",
-        "6 aborted placements",
-        "Unsteady"
-      ],
-      "videoSrc": "http://localhost:4173/jobs/j_my5owbbb90a51e90/video.mp4?v=1798366383730",
-      "ready": 4,
-      "paused": false,
-      "duration": 18.2,
-      "download": "/jobs/j_my5owbbb90a51e90/video.mp4?download=1&name=hello-world-robot-sort.mp4",
-      "downloadLabel": "Download MP4",
-      "historyCount": 1,
-      "overlayHidden": true,
-      "previewInert": false,
-      "btnLabel": "Generate film",
-      "btnDisabled": false,
-      "inputDisabled": false
-    },
-    "download": {
-      "status": 200,
-      "type": "video/mp4",
-      "disp": "attachment; filename=\"hello-world-robot-sort.mp4\"",
-      "len": "10722838"
+    "desktop": {
+      "wallSeconds": 9.3,
+      "mid": {
+        "label": "Rendering 41%",
+        "pct": "41%",
+        "stage": "Rendering 210 / 546 frames",
+        "btnDisabled": true,
+        "previewInert": true
+      },
+      "done": {
+        "title": "HELLO WORLD",
+        "sub": "18.2 s · 1280×720 · 30 fps · silent",
+        "note": "Unsteady · 18.2 s",
+        "chips": [
+          "4 missed picks",
+          "6 aborted placements",
+          "Unsteady"
+        ],
+        "src": "blob:http://127.0.0.1:4175",
+        "ready": 4,
+        "paused": false,
+        "duration": 18.2,
+        "dlLabel": "Download MP4",
+        "dlName": "hello-world-robot-sort.mp4",
+        "zipVisible": true,
+        "zipName": "hello-world-robot-sort.zip",
+        "history": 1,
+        "label": "Generate film",
+        "btnDisabled": false
+      },
+      "mp4Bytes": 12317428,
+      "zipBytes": 12395009,
+      "consoleErrors": []
     },
     "error": {
-      "overlayHidden": false,
-      "isError": true,
       "badge": "Render failed",
-      "sub": "Render failed \u00b7 nothing was saved",
-      "err": "The studio renderer is offline right now.",
-      "retryHidden": false,
+      "kicker": "Render failed",
+      "title": "That take didn't render.",
+      "err": "The video encoder worker failed to load.",
+      "retryVisible": true,
+      "sub": "Render failed · nothing was saved",
       "btnDisabled": false,
       "inputDisabled": false
     },
-    "mobileRendering": {
-      "overflowX": 0,
-      "label": "Rendering 50%",
-      "pct": "50%",
-      "stageCardTop": 12,
-      "overlayTop": 61,
-      "overlayBottom": 249,
-      "viewportH": 844,
-      "scrollY": 909,
-      "btnDisabled": true
-    },
-    "mobileHistory": {
-      "historyHidden": false,
-      "historyCount": 1,
-      "overflowX": 0
-    },
-    "mobileDone": {
-      "badge": "Your film",
-      "title": "HELLO WORLD",
-      "src": "http://localhost:4173/jobs/j_my5owbbb90a51e90/video.mp4?v=1798366407781",
-      "ready": 4,
-      "paused": true,
-      "dl": "/jobs/j_my5owbbb90a51e90/video.mp4?download=1&name=hello-world-robot-sort.mp4"
+    "mobile": {
+      "wallSeconds": 3.8,
+      "mid": {
+        "label": "Rendering 71%",
+        "pct": "71%",
+        "stage": "Rendering 161 / 207 frames",
+        "stageCardTop": 12,
+        "overlayTop": 61,
+        "scrollY": 952,
+        "overflowX": 0
+      },
+      "done": {
+        "title": "OK!",
+        "sub": "6.9 s · 1280×720 · 30 fps · silent",
+        "chips": [
+          "Clean pass",
+          "Steady",
+          "Rendered in-browser"
+        ],
+        "dlLabel": "Download MP4",
+        "zipVisible": true,
+        "historyCount": 1,
+        "overflowX": 0,
+        "bodyH": 2271
+      },
+      "consoleErrors": []
     }
   },
   "notes": [
-    "The single 503 console entry came from an intentionally intercepted /api/generate call used to capture the failed state.",
-    "Chromium logs net::ERR_ABORTED for a media range request when a context closes or the video src changes; readyState was 4 in every playback check.",
-    "The 1440px, 768px, 1920px and 390px captures used prefers-reduced-motion, so the sample stays paused on its poster; autoplay was checked separately in normal-motion contexts."
+    "Static subpath simulation of GitHub Pages (/armtype/).",
+    "Console/network failures collected per flow; expected failures in the error flow are noted separately."
   ]
 }

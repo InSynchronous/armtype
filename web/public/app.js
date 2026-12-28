@@ -1,43 +1,28 @@
 // AHSAN.FOO Robot Sort Studio — client.
-// One job: type text, watch it render, play and download the silent film.
+// Everything runs in the visitor's browser: the FR3 IK planner, the Three.js
+// studio, WebCodecs H.264 encoding (worker) and MP4 muxing. No backend.
+
+import { CONFIG as PLANNER_CONFIG, generateFilm } from './app-planner.js';
+import { createFilmStudio } from './film-engine.js';
 
 const $ = (id) => document.getElementById(id);
-const STORAGE_KEY = 'ahs_robot_sort_films_v1';
 const MAX_HISTORY = 6;
+const RENDER_W = 1280;
+const RENDER_H = 720;
+const RENDER_FPS = 30;
+const RENDER_BITRATE = 6_000_000;
 
-const FALLBACK_CONFIG = {
-  maxLetters: 10,
-  maxTextLength: 20,
-  allowed: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?-+&:'",
-  hint: "A-Z, 0-9 and . , ! ? - + & : '",
-  examples: ['AHSAN.FOO', 'HELLO WORLD', 'NICE!', 'ROBOT?', 'LEVEL UP!'],
-  styles: [
-    { id: 'unsteady', label: 'Unsteady', help: 'Misses a pick, hesitates, aborts a placement, tries again.' },
-    { id: 'steady', label: 'Steady', help: 'One clean pass. No missed picks, no aborts.' },
-  ],
-  palettes: [
-    { id: 'split', label: 'Split', help: 'Blue up to the dot, gold after. No dot? Left arm blue, right arm gold.' },
-    { id: 'blue', label: 'Blue', help: 'Every tile in cobalt.' },
-    { id: 'gold', label: 'Gold', help: 'Every tile in warm gold.' },
-  ],
-  layout: { capHeight: 0.18, bevel: 0.002, capUnits: 0.979, gap: 0.036, spaceWidth: 0.024, rowMaxWidth: 1.78, minScale: 0.7 },
-  glyphs: {},
-};
+const FALLBACK_CONFIG = PLANNER_CONFIG;
 
 const SAMPLE = {
   id: 'sample', isSample: true, text: 'AHSAN.FOO', style: 'unsteady', palette: 'split', duration: 18.5,
-  videoUrl: 'sample.mp4', posterUrl: 'sample-poster.jpg',
+  videoUrl: 'sample.mp4', posterUrl: 'sample-poster.jpg', ext: 'mp4', width: 1920, height: 1080,
   missed: 5, aborted: 6, letters: 9,
 };
 
-// GitHub Pages (and any other static host) has no Node renderer behind /api.
-// Detect it so the form explains itself instead of failing with a bare 404.
-const STATIC_PREVIEW = location.hostname.endsWith('.github.io');
-const STATIC_MESSAGE = "This is a static preview — there's no renderer on GitHub Pages. Run `npm start` locally to generate films.";
-
 const TIMELINE_LABEL = {
-  queued: 'Waiting for the renderer',
   planning: 'Solving Jacobian IK for every frame',
+  loading: 'Loading the studio',
   rendering: 'Rendering frames',
   encoding: 'Encoding silent MP4',
 };
@@ -47,14 +32,13 @@ const state = {
   style: 'unsteady',
   palette: 'split',
   pending: false,
-  jobId: null,
-  pollTimer: null,
-  pollErrors: 0,
   lastPayload: null,
-  currentFilm: null,   // last completed job (or null for the sample)
+  currentFilm: null,   // last completed film object (or null for the sample)
   history: [],
   stageMode: 'sample', // 'sample' | 'job'
   reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  studio: null,
+  studioPromise: null,
 };
 
 const el = {
@@ -64,17 +48,20 @@ const el = {
   styleControl: $('style-control'), paletteControl: $('palette-control'),
   styleHelp: $('style-help'), paletteHelp: $('palette-help'),
   generateBtn: $('generate-btn'), generateLabel: $('generate-label'), surpriseBtn: $('surprise-btn'),
-  stageCard: document.querySelector('.stage-card'), stageFrame: $('stage-frame'), preview: $('preview'), overlay: $('frame-overlay'),
+  stageCard: document.querySelector('.stage-card'), stageFrame: $('stage-frame'),
+  renderCanvas: $('render-canvas'), preview: $('preview'), overlay: $('frame-overlay'),
   overlayKicker: $('overlay-kicker'), overlayTitle: $('overlay-title'),
   progressBar: $('progress-bar'), progressFill: $('progress-fill'),
   overlayStage: $('overlay-stage'), overlayPct: $('overlay-pct'), overlayNote: $('overlay-note'),
   overlayError: $('overlay-error'), overlayErrorText: $('overlay-error-text'), retryBtn: $('retry-btn'),
   badge: $('stage-badge'), badgeLabel: $('badge-label'), stageNote: $('stage-note'),
   title: $('stage-title'), sub: $('stage-sub'), statChips: $('stat-chips'),
-  downloadBtn: $('download-btn'), downloadLabel: $('download-label'),
+  downloadBtn: $('download-btn'), downloadLabel: $('download-label'), zipBtn: $('zip-btn'),
   history: $('history'), historyStrip: $('history-strip'),
   live: $('live-region'),
 };
+
+const tick = (ms = 0) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 // ---------------------------------------------------------------------------
 // Text helpers
@@ -116,9 +103,7 @@ function fitCheck(text, n) {
   let scale = preferred;
   if (natural > L.rowMaxWidth) scale *= L.rowMaxWidth / natural;
   scale = Math.min(preferred, +scale.toFixed(3));
-  if (scale < L.minScale - 1e-6) {
-    return { ok: false, error: `That's too wide for the table. Trim a letter or two.` };
-  }
+  if (scale < L.minScale - 1e-6) return { ok: false, error: 'That\'s too wide for the table. Trim a letter or two.' };
   return { ok: true };
 }
 
@@ -166,10 +151,8 @@ function updateInputUI() {
     el.help.setAttribute('role', 'alert');
   } else {
     el.help.removeAttribute('role');
-    const base = `A–Z, 0–9 and . , ! ? - + & : ' · spaces make gaps`;
-    el.help.textContent = v.empty && raw.length > 0 ? 'Spaces alone won\'t cut it. Type a letter.' : base;
-    if (v.empty && raw.length > 0) el.help.classList.add('is-error');
-    if (v.empty && raw.length > 0) el.textCard.classList.add('is-error');
+    el.help.textContent = v.empty && raw.length > 0 ? 'Spaces alone won\'t cut it. Type a letter.' : `A–Z, 0–9 and . , ! ? - + & : ' · spaces make gaps`;
+    if (v.empty && raw.length > 0) { el.help.classList.add('is-error'); el.textCard.classList.add('is-error'); }
   }
   el.generateBtn.disabled = state.pending || !v.ok;
   el.surpriseBtn.disabled = state.pending;
@@ -184,12 +167,10 @@ function showFieldError(message) {
   el.help.textContent = message;
 }
 
-function setSegmented(container, key, value, helpEl, helpId) {
+function setSegmented(container, key, value) {
   container.querySelectorAll('[data-' + key + ']').forEach((btn) => {
     btn.setAttribute('aria-pressed', btn.dataset[key] === value ? 'true' : 'false');
   });
-  const meta = key === 'style' ? styleMeta(value) : paletteMeta(value);
-  helpEl.textContent = meta.help;
 }
 
 function renderExamples() {
@@ -247,7 +228,7 @@ function plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
 
 function chipsForJob(film) {
   if (film.isSample) return ['5 missed picks', '6 aborted placements', 'All-white set'];
-  if (film.style === 'steady') return ['Clean pass', 'Steady', 'All-white set'];
+  if (film.style === 'steady') return ['Clean pass', 'Steady', 'Rendered in-browser'];
   return [
     plural(film.missed || 0, 'missed pick', 'missed picks'),
     plural(film.aborted || 0, 'aborted placement', 'aborted placements'),
@@ -264,26 +245,35 @@ function renderChips(list) {
   }
 }
 
+function slugOf(text) {
+  return String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'film';
+}
 function downloadHrefFor(film) {
-  if (film.isSample) return 'sample.mp4';
-  const slug = film.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'film';
-  return `/jobs/${encodeURIComponent(film.id)}/video.mp4?download=1&name=${encodeURIComponent(slug + '-robot-sort.mp4')}`;
+  return film.isSample ? 'sample.mp4' : film.videoUrl;
 }
 function downloadNameFor(film) {
   if (film.isSample) return 'ahsan-foo-sample.mp4';
-  const slug = film.text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'film';
-  return `${slug}-robot-sort.mp4`;
+  return `${slugOf(film.text)}-robot-sort.${film.ext || 'mp4'}`;
 }
 
 function showStageMeta(film) {
   el.title.textContent = film.text;
-  el.sub.textContent = `${film.duration.toFixed(1)} s · 1920×1080 · 30 fps · silent`;
-  el.stageNote.textContent = `${styleMeta(film.style).label} · ${film.duration.toFixed(1)} s`;
+  el.sub.textContent = `${Number(film.duration || 0).toFixed(1)} s · ${film.width || RENDER_W}×${film.height || RENDER_H} · ${RENDER_FPS} fps · silent`;
+  el.stageNote.textContent = `${styleMeta(film.style).label} · ${Number(film.duration || 0).toFixed(1)} s`;
   renderChips(chipsForJob(film));
   el.downloadBtn.hidden = false;
   el.downloadBtn.href = downloadHrefFor(film);
   el.downloadBtn.setAttribute('download', downloadNameFor(film));
-  el.downloadLabel.textContent = film.isSample ? 'Download sample' : 'Download MP4';
+  const ext = (film.ext || 'mp4').toUpperCase();
+  el.downloadLabel.textContent = film.isSample ? 'Download sample' : `Download ${ext}`;
+  if (!film.isSample && film.zipUrl) {
+    el.zipBtn.hidden = false;
+    el.zipBtn.href = film.zipUrl;
+    el.zipBtn.download = downloadNameFor(film).replace(/\.(mp4|webm)$/i, '.zip');
+  } else {
+    el.zipBtn.hidden = true;
+    el.zipBtn.removeAttribute('href');
+  }
   if (film.isSample) updateBadge('sample', 'Example film');
   else updateBadge('done', 'Your film');
 }
@@ -295,7 +285,7 @@ function loadFilm(film, { autoplay = true } = {}) {
   el.overlay.classList.remove('is-error');
   setPreviewInert(false);
   el.preview.poster = film.posterUrl || '';
-  el.preview.src = film.videoUrl + (film.isSample ? '' : `?v=${Date.now()}`);
+  el.preview.src = film.videoUrl;
   el.preview.muted = true;
   el.preview.loop = false;
   el.preview.controls = true;
@@ -308,7 +298,6 @@ function loadFilm(film, { autoplay = true } = {}) {
 }
 
 function restoreStageMeta() {
-  // Put the stage back to whatever film was showing before a failed start.
   el.overlay.hidden = true;
   setPreviewInert(false);
   const film = state.currentFilm || SAMPLE;
@@ -326,8 +315,9 @@ function showOverlayLoading(text, pct, message, kicker = 'Rendering') {
   el.overlayError.hidden = true;
   el.overlayErrorText.textContent = '';
   setOverlayProgress(pct, message);
-  el.overlayNote.textContent = 'Keep this tab open. A full-length film usually takes 30 to 60 seconds.';
+  el.overlayNote.textContent = 'Keep this tab open. Rendering runs in your browser; a full-length film usually takes 10 to 40 seconds.';
   el.downloadBtn.hidden = true;
+  el.zipBtn.hidden = true;
 }
 
 function setOverlayProgress(pct, message) {
@@ -343,10 +333,11 @@ function showOverlayFailure(message) {
   el.overlay.classList.add('is-error');
   setPreviewInert(true);
   el.overlayKicker.textContent = 'Render failed';
-  el.overlayTitle.textContent = "That take didn't render.";
+  el.overlayTitle.textContent = 'That take didn\'t render.';
   el.overlayErrorText.textContent = message || 'Something went wrong while rendering. Try again.';
   el.overlayError.hidden = false;
   el.downloadBtn.hidden = true;
+  el.zipBtn.hidden = true;
   updateBadge('error', 'Render failed');
   el.stageNote.textContent = 'Nothing was saved';
   el.sub.textContent = 'Render failed · nothing was saved';
@@ -359,34 +350,25 @@ function announce(message) {
 }
 
 // ---------------------------------------------------------------------------
-// History (localStorage)
+// Session history (in-memory blob URLs)
 // ---------------------------------------------------------------------------
-function loadHistory() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    if (!Array.isArray(raw)) return [];
-    return raw.filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string').slice(0, MAX_HISTORY);
-  } catch (_) { return []; }
+function revokeFilmUrls(film) {
+  if (!film || film.isSample) return;
+  for (const k of ['videoUrl', 'posterUrl', 'zipUrl']) {
+    const u = film[k];
+    if (typeof u === 'string' && u.startsWith('blob:')) { try { URL.revokeObjectURL(u); } catch (_) {} }
+  }
 }
-function saveHistory() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, MAX_HISTORY))); } catch (_) {}
-}
-function filmFromJob(job) {
-  return {
-    id: job.id, text: job.text, style: job.style || 'unsteady', palette: job.palette || 'split',
-    duration: Number(job.duration) || 0, videoUrl: job.videoUrl, posterUrl: job.posterUrl || '',
-    missed: job.stats?.failedAttempts ?? job.missed ?? 0,
-    aborted: job.stats?.abortedPlacements ?? job.aborted ?? 0,
-    letters: job.stats?.letters ?? [...String(job.text)].filter((c) => c !== ' ').length,
-    createdAt: job.createdAt || job.finishedAt || Date.now(),
-  };
-}
-function addHistory(job) {
-  const film = filmFromJob(job);
-  state.history = [film, ...state.history.filter((f) => f.id !== film.id)].slice(0, MAX_HISTORY);
-  saveHistory();
+
+function addHistory(film) {
+  state.history = [film, ...state.history.filter((f) => f.id !== film.id)];
+  while (state.history.length > MAX_HISTORY) {
+    const dropped = state.history.pop();
+    if (!state.currentFilm || dropped.id !== state.currentFilm.id) window.setTimeout(() => revokeFilmUrls(dropped), 0);
+  }
   renderHistory();
 }
+
 function renderHistory() {
   if (!state.history.length) {
     el.history.hidden = true;
@@ -428,6 +410,7 @@ function renderHistory() {
     el.historyStrip.appendChild(btn);
   }
 }
+
 function markHistoryCurrent(filmId) {
   el.historyStrip.querySelectorAll('.history-item').forEach((b) => {
     if (b.dataset.filmId === filmId) b.setAttribute('aria-current', 'true');
@@ -436,148 +419,273 @@ function markHistoryCurrent(filmId) {
 }
 
 // ---------------------------------------------------------------------------
-// Generation flow
+// Generation flow: plan -> in-browser Three.js frames -> WebCodecs MP4
 // ---------------------------------------------------------------------------
-async function startGeneration(payload) {
-  if (state.pending) return;
-  clearTimeout(state.pollTimer);
-  state.pending = true;
-  state.lastPayload = payload;
-  state.jobId = null;
-  state.pollErrors = 0;
-  setPending(true);
-  el.generateLabel.textContent = 'Starting…';
-  updateBadge('rendering', 'Rendering');
-  el.stageNote.textContent = `${styleMeta(payload.style).label} · queued`;
-  el.title.textContent = payload.text;
-  el.sub.textContent = 'Solving the robot path';
-  renderChips([]);
-  showOverlayLoading(payload.text, 2, 'Warming up the studio');
-  announce(`Rendering ${payload.text}. This can take up to a minute.`);
-
-  if (STATIC_PREVIEW) {
-    failGeneration(STATIC_MESSAGE);
-    return;
+async function ensureStudio() {
+  if (state.studio) return state.studio;
+  if (!state.studioPromise) {
+    state.studioPromise = createFilmStudio({
+      canvas: el.renderCanvas, width: RENDER_W, height: RENDER_H,
+      onProgress: (msg) => setOverlayProgress(7, `${msg} (first run only)`),
+    }).then((studio) => { state.studio = studio; return studio; })
+      .catch((err) => { state.studioPromise = null; throw err; });
   }
-
-  if (window.matchMedia('(max-width: 960px)').matches) {
-    el.stageCard.scrollIntoView({ behavior: state.reducedMotion ? 'auto' : 'smooth', block: 'start' });
-  }
-
-  let res;
-  try {
-    res = await fetch('/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch (_) {
-    failGeneration('Could not reach the studio server. Check that it is still running, then try again.');
-    return;
-  }
-
-  let data = null;
-  try { data = await res.json(); } catch (_) {}
-
-  if (res.status === 400 && data && data.error) {
-    // Input-level rejection: stay on the form, keep the previous film on stage.
-    state.pending = false;
-    state.jobId = null;
-    setPending(false);
-    restoreStageMeta();
-    showFieldError(data.error);
-    el.input.focus();
-    announce(data.error);
-    return;
-  }
-  if (!res.ok || !data || !data.job) {
-    failGeneration((data && data.error) || `The studio server answered with ${res.status}. Try again in a moment.`);
-    return;
-  }
-
-  state.jobId = data.job.id;
-  applyJobUpdate(data.job);
-  schedulePoll(600);
+  return state.studioPromise;
 }
 
-function applyJobUpdate(job) {
-  if (job.status === 'queued') {
-    setOverlayProgress(Math.max(1, job.progress || 1), job.message || TIMELINE_LABEL.queued);
-    el.generateLabel.textContent = job.message && /ahead/i.test(job.message) ? 'Queued…' : 'Starting…';
-    el.stageNote.textContent = `${styleMeta(job.style || state.lastPayload?.style).label} · queued`;
-  } else if (job.status === 'planning') {
-    setOverlayProgress(Math.max(8, job.progress || 8), TIMELINE_LABEL.planning);
-    el.generateLabel.textContent = 'Planning…';
-  } else if (job.status === 'rendering') {
-    setOverlayProgress(job.progress || 10, job.message || TIMELINE_LABEL.rendering);
-    el.generateLabel.textContent = `Rendering ${job.progress || 0}%`;
-    el.stageNote.textContent = `${styleMeta(job.style || state.lastPayload?.style).label} · rendering`;
-  } else if (job.status === 'encoding') {
-    setOverlayProgress(Math.max(93, job.progress || 93), TIMELINE_LABEL.encoding);
-    el.generateLabel.textContent = 'Encoding…';
-    el.stageNote.textContent = `${styleMeta(job.style || state.lastPayload?.style).label} · encoding`;
-  }
-}
-
-function schedulePoll(delay) {
-  clearTimeout(state.pollTimer);
-  state.pollTimer = window.setTimeout(pollJob, delay);
-}
-
-async function pollJob() {
-  const id = state.jobId;
-  if (!id) return;
-  let res, data;
-  try {
-    res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { cache: 'no-store' });
-    if (res.status === 404) {
-      failGeneration('That render disappeared from the server. Try generating it again.');
-      return;
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    data = await res.json();
-  } catch (_) {
-    state.pollErrors += 1;
-    if (state.pollErrors >= 6) {
-      failGeneration('Lost contact with the studio server. Check that it is still running, then try again.');
-      return;
-    }
-    schedulePoll(1300);
-    return;
-  }
-  if (state.jobId !== id) return;
-  state.pollErrors = 0;
-  const job = data.job;
-  if (!job) { failGeneration('The server sent an empty job update. Try again.'); return; }
-  if (job.status === 'done') {
-    finishGeneration(job);
-  } else if (job.status === 'error') {
-    failGeneration(job.error || 'The render failed before it finished.');
-  } else {
-    applyJobUpdate(job);
-    schedulePoll(650);
-  }
-}
-
-function finishGeneration(job) {
-  clearTimeout(state.pollTimer);
-  const film = filmFromJob(job);
+function finishGeneration(film) {
   state.pending = false;
-  state.jobId = null;
   setPending(false);
-  addHistory(job);
+  addHistory(film);
   loadFilm(film, { autoplay: true });
   announce(`Film ready: ${film.text}. ${film.duration.toFixed(1)} seconds, silent.`);
 }
 
 function failGeneration(message) {
-  clearTimeout(state.pollTimer);
   state.pending = false;
-  state.jobId = null;
-  state.pollErrors = 0;
   setPending(false);
   showOverlayFailure(message);
   announce('Render failed. ' + message);
+}
+
+function completeGeneration(payload, traj, { videoBlob, posterBlob, zipBlob = null, ext = 'mp4', mime = 'video/mp4' }) {
+  const id = 'f_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const film = {
+    id, isSample: false, text: payload.text, style: payload.style, palette: payload.palette,
+    duration: Number(traj.duration) || 0, ext, mime,
+    videoUrl: URL.createObjectURL(videoBlob),
+    posterUrl: posterBlob ? URL.createObjectURL(posterBlob) : '',
+    zipUrl: zipBlob ? URL.createObjectURL(zipBlob) : null,
+    missed: traj.stats?.failedAttempts || 0,
+    aborted: traj.stats?.abortedPlacements || 0,
+    letters: traj.letterDefs?.length || 0,
+    createdAt: Date.now(),
+  };
+  finishGeneration(film);
+}
+
+async function renderWithWorker(studio, traj, payload) {
+  const N = traj.frameCount, fps = traj.fps || RENDER_FPS, duration = traj.duration;
+  const worker = new Worker(new URL('video-worker.js', document.baseURI).href);
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(Object.assign(new Error('The video encoder did not start in time.'), { code: 'ENCODER_TIMEOUT' })), 12000);
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'ready') { clearTimeout(timer); resolve(m); }
+        else if (m.type === 'error') { clearTimeout(timer); reject(Object.assign(new Error(m.message || 'Encoder error'), { code: m.code })); }
+      };
+      worker.onerror = () => { clearTimeout(timer); reject(Object.assign(new Error('The video encoder worker failed to load.'), { code: 'ENCODER_WORKER' })); };
+      worker.postMessage({ type: 'init', width: RENDER_W, height: RENDER_H, fps, bitrate: RENDER_BITRATE, totalFrames: N });
+    });
+
+    let acked = 0, waiter = null, failure = null, doneResolve, doneReject;
+    const doneP = new Promise((res, rej) => { doneResolve = res; doneReject = rej; });
+    worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'ack') {
+        acked = Math.max(acked, m.index + 1);
+        if (waiter) { const w = waiter; waiter = null; w(); }
+      } else if (m.type === 'done') {
+        doneResolve(m);
+      } else if (m.type === 'error') {
+        failure = Object.assign(new Error(m.message || 'Encoder error'), { code: m.code });
+        doneReject(failure);
+        if (waiter) { const w = waiter; waiter = null; w(); }
+      }
+    };
+    worker.onerror = () => {
+      failure = Object.assign(new Error('The video encoder worker crashed.'), { code: 'ENCODER_WORKER' });
+      doneReject(failure);
+      if (waiter) { const w = waiter; waiter = null; w(); }
+    };
+
+    el.stageNote.textContent = `${styleMeta(payload.style).label} · rendering`;
+    const frameDurUs = 1e6 / fps;
+    setOverlayProgress(12, `Rendering 0 / ${N} frames`);
+    el.generateLabel.textContent = 'Rendering 12%';
+    await tick(0);
+    let lastPaint = performance.now();
+    for (let f = 0; f < N; f++) {
+      if (failure) throw failure;
+      studio.renderFrame(f);
+      const vf = new VideoFrame(el.renderCanvas, {
+        timestamp: Math.round(f * frameDurUs), duration: Math.round(frameDurUs),
+      });
+      worker.postMessage({ type: 'frame', frame: vf, index: f, keyFrame: f % (fps * 2) === 0 }, [vf]);
+      while (f - acked >= 4 && !failure) {
+        await new Promise((res) => { waiter = res; });
+      }
+      const now = performance.now();
+      if (f === N - 1 || now - lastPaint > 90) {
+        const pct = 12 + 76 * ((f + 1) / N);
+        setOverlayProgress(pct, `Rendering ${f + 1} / ${N} frames`);
+        el.generateLabel.textContent = `Rendering ${Math.round(pct)}%`;
+        lastPaint = now;
+        await tick(0);
+      }
+    }
+    if (failure) throw failure;
+    setOverlayProgress(90, 'Finishing the H.264 stream');
+    el.generateLabel.textContent = 'Encoding…';
+    await tick(0);
+
+    const posterBlob = await studio.capturePoster(0.9);
+    const posterBuf = posterBlob ? await posterBlob.arrayBuffer() : null;
+    const info = [
+      payload.text, `${payload.style} / ${payload.palette}`,
+      `${duration.toFixed(1)} s, ${N} frames, ${RENDER_W}x${RENDER_H}, ${RENDER_FPS} fps, silent`,
+      'Generated in the browser by AHSAN.FOO Robot Sort Studio.', '',
+    ].join('\n');
+    worker.postMessage({ type: 'finish', duration, poster: posterBuf, info }, posterBuf ? [posterBuf] : []);
+    const res = await doneP;
+    setOverlayProgress(98, 'Packing MP4');
+    await tick(0);
+    const videoBlob = new Blob([res.video], { type: 'video/mp4' });
+    const zipBlob = new Blob([res.zip], { type: 'application/zip' });
+    completeGeneration(payload, traj, { videoBlob, posterBlob, zipBlob, ext: 'mp4', mime: 'video/mp4' });
+  } finally {
+    try { worker.terminate(); } catch (_) {}
+  }
+}
+
+// Compatibility path for browsers/contexts without WebCodecs H.264 (for
+// example an insecure http:// origin). Records the real-time canvas to MP4 or
+// WebM via MediaRecorder. Slower, but needs no encoder API.
+async function renderWithRecorder(studio, traj, payload) {
+  const N = traj.frameCount, fps = traj.fps || RENDER_FPS;
+  if (typeof MediaRecorder === 'undefined' || typeof el.renderCanvas.captureStream !== 'function') {
+    throw new Error('This browser cannot encode video. Use a recent Chrome, Edge, Firefox or Safari over HTTPS.');
+  }
+  const mimes = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+  const mime = mimes.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (_) { return false; } });
+  if (!mime) throw new Error('This browser has no supported video recording format.');
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  el.stageNote.textContent = `${styleMeta(payload.style).label} · recording`;
+  setOverlayProgress(12, 'Recording in real time (compatibility mode)');
+  el.generateLabel.textContent = 'Recording…';
+  await tick(0);
+  const stream = el.renderCanvas.captureStream(0);
+  const track = stream.getVideoTracks()[0];
+  const chunks = [];
+  let recorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: RENDER_BITRATE });
+  } catch (_) {
+    recorder = new MediaRecorder(stream);
+  }
+  recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const stopped = new Promise((resolve, reject) => {
+    recorder.onstop = resolve;
+    recorder.onerror = (e) => reject((e && e.error) || new Error('The browser recorder failed.'));
+  });
+  studio.renderFrame(0);
+  recorder.start();
+  const start = performance.now();
+  let lastPaint = 0;
+  for (let f = 0; f < N; f++) {
+    const due = start + (f * 1000) / fps;
+    const wait = due - performance.now();
+    if (wait > 1) await new Promise((r) => window.setTimeout(r, wait));
+    studio.renderFrame(f);
+    if (track && track.requestFrame) track.requestFrame();
+    const now = performance.now();
+    if (now - lastPaint > 120 || f === N - 1) {
+      const pct = 12 + 76 * ((f + 1) / N);
+      setOverlayProgress(pct, `Recording ${f + 1} / ${N} frames (real time)`);
+      el.generateLabel.textContent = `Recording ${Math.round(pct)}%`;
+      lastPaint = now;
+    }
+  }
+  await new Promise((r) => window.setTimeout(r, Math.max(80, 1000 / fps)));
+  await tick(0);
+  recorder.stop();
+  await stopped;
+  if (!chunks.length) throw new Error('The browser recorder returned no video data.');
+  const videoBlob = new Blob(chunks, { type: mime.split(';')[0] });
+  const posterBlob = await studio.capturePoster(0.9);
+  completeGeneration(payload, traj, { videoBlob, posterBlob, zipBlob: null, ext, mime: mime.split(';')[0] });
+}
+
+async function startGeneration(payload) {
+  if (state.pending) return;
+  state.pending = true;
+  state.lastPayload = payload;
+  setPending(true);
+  el.generateLabel.textContent = 'Planning…';
+  updateBadge('rendering', 'Rendering');
+  el.stageNote.textContent = `${styleMeta(payload.style).label} · planning`;
+  el.title.textContent = payload.text;
+  el.sub.textContent = 'Rendering in your browser';
+  renderChips([]);
+  showOverlayLoading(payload.text, 3, TIMELINE_LABEL.planning);
+  announce(`Rendering ${payload.text}. This runs in your browser and can take up to a minute.`);
+  if (window.matchMedia('(max-width: 960px)').matches) {
+    el.stageCard.scrollIntoView({ behavior: state.reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  }
+  await tick(30);
+
+  // 1. Plan the IK trajectory on the main thread (fast; bundled FR3 solver).
+  let plan;
+  try {
+    plan = generateFilm({ text: payload.text, style: payload.style, palette: payload.palette, seed: 1 });
+  } catch (err) {
+    failGeneration(`Planner error: ${(err && err.message) || err}`);
+    return;
+  }
+  if (!plan || !plan.ok) {
+    const msg = (plan && plan.error) || 'Could not plan that text.';
+    if (plan && (plan.code === 'BAD_TEXT' || plan.code === 'TOO_WIDE')) {
+      state.pending = false;
+      setPending(false);
+      restoreStageMeta();
+      showFieldError(msg);
+      el.input.focus();
+      announce(msg);
+      return;
+    }
+    failGeneration(msg);
+    return;
+  }
+  const traj = plan.trajectory;
+
+  // 2. Load the studio once, then swap in this film's letters and camera.
+  let studio;
+  try {
+    if (!state.studio) {
+      setOverlayProgress(5, 'Loading the studio (robot meshes, first run only)');
+      el.generateLabel.textContent = 'Loading studio…';
+      await tick(20);
+    }
+    studio = await ensureStudio();
+    el.generateLabel.textContent = 'Setting up letters…';
+    setOverlayProgress(10, 'Setting up your letters');
+    await tick(0);
+    await studio.loadTrajectory(traj);
+  } catch (err) {
+    console.error(err);
+    failGeneration(`Could not start the in-browser renderer: ${(err && err.message) || err}`);
+    return;
+  }
+
+  // 3. Render frames + encode, modern WebCodecs path first.
+  try {
+    const canModern = window.isSecureContext && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof Worker !== 'undefined';
+    if (canModern) {
+      try {
+        await renderWithWorker(studio, traj, payload);
+        return;
+      } catch (err) {
+        if (!err || err.code !== 'UNSUPPORTED') throw err;
+        console.warn('WebCodecs H.264 unavailable, using real-time recorder fallback:', err.message);
+        await tick(0);
+      }
+    }
+    await renderWithRecorder(studio, traj, payload);
+  } catch (err) {
+    console.error(err);
+    failGeneration((err && err.message) || String(err));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -585,7 +693,6 @@ function failGeneration(message) {
 // ---------------------------------------------------------------------------
 el.input.addEventListener('input', updateInputUI);
 el.input.addEventListener('blur', () => {
-  // Normalize casing/spaces once the user leaves the field.
   const v = validate(el.input.value);
   if (v.ok) el.input.value = v.text;
   else if (v.empty) el.input.value = '';
@@ -609,13 +716,15 @@ el.styleControl.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-style]');
   if (!btn || state.pending) return;
   state.style = btn.dataset.style;
-  setSegmented(el.styleControl, 'style', state.style, el.styleHelp);
+  setSegmented(el.styleControl, 'style', state.style);
+  el.styleHelp.textContent = styleMeta(state.style).help;
 });
 el.paletteControl.addEventListener('click', (e) => {
   const btn = e.target.closest('[data-palette]');
   if (!btn || state.pending) return;
   state.palette = btn.dataset.palette;
-  setSegmented(el.paletteControl, 'palette', state.palette, el.paletteHelp);
+  setSegmented(el.paletteControl, 'palette', state.palette);
+  el.paletteHelp.textContent = paletteMeta(state.palette).help;
 });
 
 el.surpriseBtn.addEventListener('click', () => {
@@ -635,10 +744,9 @@ el.retryBtn.addEventListener('click', () => {
 });
 
 el.preview.addEventListener('error', () => {
-  // Only surface playback errors for generated/history films, not the initial empty state.
   if (state.pending || state.stageMode !== 'job' || !state.currentFilm) return;
   if (!el.preview.currentSrc && !el.preview.getAttribute('src')) return;
-  showOverlayFailure('This browser could not play that film file. The job may still be finishing, or the file was removed.');
+  showOverlayFailure('This browser could not play that film file. Generate it again or use the download button.');
 });
 
 document.addEventListener('keydown', (e) => {
@@ -653,32 +761,15 @@ document.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
-async function init() {
-  // History first so it is available in render functions.
-  state.history = loadHistory();
-  renderHistory();
-
-  // Config (glyph widths for the live fit check, examples, helper copy).
-  try {
-    const res = await fetch('/api/config', { cache: 'no-store' });
-    if (res.ok) {
-      const cfg = await res.json();
-      state.config = { ...FALLBACK_CONFIG, ...cfg, layout: { ...FALLBACK_CONFIG.layout, ...(cfg.layout || {}) }, glyphs: cfg.glyphs || {} };
-    }
-  } catch (_) { /* keep fallback config; server errors surface on submit */ }
-
-  if (STATIC_PREVIEW) {
-    const fine = document.querySelector('.fineprint');
-    if (fine) fine.textContent = 'Static preview. Run `npm start` locally to generate films — GitHub Pages has no renderer.';
-  }
-
+function init() {
+  state.config = FALLBACK_CONFIG;
   renderExamples();
-  setSegmented(el.styleControl, 'style', state.style, el.styleHelp);
-  setSegmented(el.paletteControl, 'palette', state.palette, el.paletteHelp);
-  if (el.help) el.help.textContent = `A–Z, 0–9 and . , ! ? - + & : ' · spaces make gaps`;
+  setSegmented(el.styleControl, 'style', state.style);
+  setSegmented(el.paletteControl, 'palette', state.palette);
+  el.styleHelp.textContent = styleMeta(state.style).help;
+  el.paletteHelp.textContent = paletteMeta(state.palette).help;
   updateInputUI();
 
-  // Sample film in the stage.
   state.currentFilm = null;
   state.stageMode = 'sample';
   el.preview.poster = SAMPLE.posterUrl;
@@ -691,6 +782,7 @@ async function init() {
     const p = el.preview.play();
     if (p && p.catch) p.catch(() => {});
   }
+  renderHistory();
 }
 
 init();

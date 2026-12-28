@@ -1,8 +1,5 @@
 // Custom-text trajectory generator: layout -> unsteady/steady cup-target
 // programs -> per-frame FR3 Jacobian IK -> validation. No ML, same solver.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   LETTER, ROBOT, SCHEDULE, FPS,
 } from '../config.js';
@@ -18,9 +15,12 @@ import {
 } from './glyphs.js';
 import { validateTrajectory } from './validate.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..', '..');
-const BASE_TRAJ_PATH = path.join(ROOT, 'src', 'trajectory.json');
+// Warm-start joint posture at parkStart, captured from the base trajectory so
+// the browser bundle needs no filesystem access.
+const WARM_START = {
+  L: [-0.19106479857736425, -0.9465000212882589, -1.3250753443617094, -2.4532540597625316, -0.9835987471560774, 1.9029185477802433, -0.9010098237928168],
+  R: [-0.2501888566205941, -0.61198355416146, -1.248062201225224, -2.49036186156565, -0.70442518911419, 2.1418813494133637, -1.0024616847295964],
+};
 
 const SIDES = ['L', 'R'];
 const TH = LETTER.thickness;
@@ -31,16 +31,7 @@ const IK_OPTS = {
   maxIter: 240, lambda: 1e-3, postureWeight: 0, maxStep: 0.35,
 };
 
-let _warm = null;
-function warmStart() {
-  if (_warm) return _warm;
-  _warm = { L: null, R: null };
-  try {
-    const base = JSON.parse(fs.readFileSync(BASE_TRAJ_PATH, 'utf8'));
-    for (const s of SIDES) if (base?.frames?.[0]?.arms?.[s]?.q) _warm[s] = base.frames[0].arms[s].q.slice();
-  } catch (_) { /* fall through to seeds */ }
-  return _warm;
-}
+function warmStart() { return WARM_START; }
 
 const at = (p, o = {}) => ({
   x: p.x + (o.dx || 0), y: p.y + (o.dy || 0), z: p.z + (o.dz || 0), yaw: p.yaw + (o.dyaw || 0),

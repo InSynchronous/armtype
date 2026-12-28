@@ -1,7 +1,7 @@
 {
   "name": "ahsan-foo-robot-sort",
   "version": "1.0.0",
-  "description": "Dual-arm Jacobian IK letter sort films and the AHSAN.FOO Robot Sort Studio website",
+  "description": "AHSAN.FOO Robot Sort Studio: in-browser FR3 Jacobian IK + Three.js text-to-film web app",
   "main": "index.js",
   "scripts": {
     "test": "node src/test-fr3-ik.js",
@@ -16,7 +16,8 @@
     "hud": "python3 scripts/hud.py",
     "start": "node server/index.mjs",
     "site": "node server/index.mjs",
-    "glyphs": "node scripts/build-glyphs.mjs"
+    "glyphs": "node scripts/build-glyphs.mjs",
+    "build:web": "node scripts/build-web.mjs"
   },
   "keywords": [],
   "author": "",
@@ -27,5 +28,8 @@
     "playwright-core": "^1.66.1",
     "three": "0.187.0"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
 }

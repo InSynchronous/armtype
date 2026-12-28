@@ -1,9 +1,8 @@
 // Text normalization, glyph metrics and layout for the custom-text generator.
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { LETTER, SCHEDULE, ROBOT } from '../config.js';
+import DATA_JSON from '../../assets/fonts/glyphs.generated.json' with { type: 'json' };
 
-const DATA = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../assets/fonts/glyphs.generated.json', import.meta.url)), 'utf8'));
+const DATA = DATA_JSON;
 
 export const GLYPH_DATA = DATA;
 export const ALLOWED_CHARS = DATA.allowed;

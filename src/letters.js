@@ -104,9 +104,9 @@ function makeDotGeometry() {
   return geo;
 }
 
-export async function createLetterFactory() {
+export async function createLetterFactory(options = {}) {
   const loader = new FontLoader();
-  const font = await loader.loadAsync(FONT_URL);
+  const font = await loader.loadAsync(options.fontUrl || FONT_URL);
   const roughMap = buildPaintMaps();
   const materials = makeMaterials(roughMap);
   const geometryCache = new Map();
